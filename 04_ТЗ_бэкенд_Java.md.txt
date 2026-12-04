@@ -1,0 +1,105 @@
+# ТЗ бэкенд (Java): OpDraft — система поддержки разработки бланков переключений
+Версия 1.1. Основание: 01_Архитектура_системы.md, 02_ТЗ_общее.md.
+
+## 1. Стек и структура
+- Java 21, Spring Boot 3, Maven/Gradle.
+- PostgreSQL (доменные данные + pgvector), Flyway-миграции.
+- Spring Security + Keycloak (OIDC, роли: OPERATOR, DISPATCHER,
+  ENGINEER, ADMIN).
+- Spring AI — клиент LLM-инференса и RAG (альтернатива: LangChain4j).
+- Модульность: core (модель сети, верификатор) / api (REST) /
+  ai-client (вызовы ИИ-контура OpDraft) / integration (SCADA, ЭП, SIEM).
+- Тесты: JUnit 5, Testcontainers для БД.
+
+## 2. Доменная модель (сверить с 01_Архитектура_системы.md)
+Сущности: Device (type, state, controlPlaces, aliases, bayId),
+Bay, Conductor, Grounding (BUILT_IN/PORTABLE), NetworkModel,
+BlockingRule (данные, не код), SwitchingBlank, Operation (JSON-контракт),
+VerificationReport, AuditEvent.
+Ключевые типы: OperationType (DISCONNECT, CONNECT, GROUND, UNGROUND,
+CHECK_ABSENT_VOLTAGE, CHECK_LOCKOUT, HANG_SIGN, NOTIFY_DISPATCHER,
+CHECK_POSITION); BlankStatus — конечный автомат с Map переходов и правами
+ролей на каждый переход; каждое событие перехода — в аудит-журнал.
+
+## 3. Верификатор
+- Чистая функция: `VerificationReport verify(NetworkModel snapshot,
+  List<Operation> sequence)` — без обращений к БД и LLM.
+- Семантика: последовательное применение операций к копии модели,
+  накопление замечаний типов: ENERGIZED_GROUNDING, LOAD_BREAK,
+  MISSED_PREREQUISITE, BLOCKING_RULE_VIOLATION, UNKNOWN_DEVICE,
+  ORPHAN_GROUNDING, ORDER_VIOLATION, SCADA_STATE_MISMATCH (после
+  интеграции).
+- Производительность: ≤ 100 мс на последовательность из 100 операций.
+- Каждый VerificationIssue: message человекочитаемый, ruleId,
+  normativeRef (ссылка на пункт инструкции/ПТБ).
+- Регрессионный корпус: ≥ 50 эталонных последовательностей (корректные
+  и с типовыми ошибками) — прогон в CI; ни одно изменение OpDraft не
+  проходит без зелёного корпуса.
+
+## 4. Guardrails (единая точка входа выхода LLM в ядро)
+1. Валидация JSON-схемы (Jackson, fail-on-unknown-properties).
+2. Резолвинг сущностей через нормализатор; неизвестный аппарат —
+   issue, не угадывание.
+3. Проверка допустимости ControlPlace для роли и аппарата.
+4. Проверка конфигурируемых обязательных операций (например,
+   CHECK_ABSENT_VOLTAGE перед GROUND).
+5. Порог уверенности: ниже порога — черновик помечается «требует
+   ручной правки», авто-принятие запрещено.
+Результат: резолвленный черновик или GuardrailResult с детализацией
+отбраковки (уходит и в UI, и в журнал).
+
+## 5. Нормализатор наименований
+- Таблица синонимов в PostgreSQL (device_id, alias, source: MANUAL/AUTO).
+- Автопополнение: каждая правка оператора в редакторе фиксирует пару
+  «введено → resolved» как кандидат (AUTO, до подтверждения инженером).
+- Поиск: точное совпадение → нормализованное совпадение → fuzzy
+  (Levenshtein/триграммы); неоднозначность — issue.
+
+## 6. Хранение (минимальная схема)
+- substations, bays, devices, device_aliases, groundings
+- blocking_rules (id, description, predicate_json, severity,
+  normative_ref)
+- tasks, blanks, blank_operations (jsonb), blank_status_history
+- verification_reports (jsonb), audit_events
+- rag_chunks (тексты нормативки + бланков, embeddings через pgvector)
+- Все таблицы — с created_by/updated_at; удалений нет, только
+  soft-delete (аудит).
+
+## 7. REST API (OpenAPI — источник истины)
+- POST /tasks — создать задачу (текст или заявка).
+- POST /tasks/{id}/draft — сгенерировать черновик (обращение к
+  ИИ-контуру OpDraft; таймаут 60 с, ретраи не для генерации).
+- POST /blanks/{id}/verify — верифицировать текущую версию.
+- PUT /blanks/{id}/operations — сохранить правки (с различением
+  авторства: ai/human по операциям).
+- POST /blanks/{id}/submit — на согласование; /approve — утверждение
+  с ЭП; /reject — отклонение.
+- PATCH /blanks/{id}/execution — отметки исполнения.
+- GET /archive?q= — поиск архива.
+- GET /config — флаги доступности ИИ-контура и SCADA-интеграции.
+Ошибки: RFC 7807 (problem+json), коды ошибок домена.
+
+## 8. Интеграции
+- SCADA (МЭК 60870-5-104): отдельный коннектор-модуль, чтение
+  телеинформации, кэш состояний; библиотека j60870. На пилоте — режим
+  чтения и сверки, управление не реализуем.
+- ЭП: интеграция через провайдера заказчика. (Уточнить алгоритм.)
+- SIEM: экспорт событий аудита (формат по согласованию с ИБ).
+
+## 9. Нефункциональные требования
+- Аутентификация всех запросов, RBAC на каждый эндпоинт и каждый
+  переход статуса.
+- Журналирование: все мутации + вызовы LLM (вход/выход, время,
+  пользователь) — в БД и SIEM.
+- Деградация: недоступность LLM-контура не блокирует ручной сценарий
+  (проверка сценарием приёмки).
+- Миграции Flyway; сиды для пилотной ПС.
+
+## 10. Критерии приёмки бэкенда OpDraft
+1. Регрессионный корпус верификатора зелёный, время проверки — в норме.
+2. Сценарии: полный жизненный цикл бланка; ручной режим без ИИ;
+   отказоустойчивость при недоступности LLM.
+3. Покрытие модулей core и api тестами ≥ 70% (верификатор и guardrails
+   — ≥ 90%).
+4. Аудит-журнал полон: каждый переход, правка и вызов LLM.
+5. OpenAPI спецификация синхронизирована с кодом (CI-проверка).
