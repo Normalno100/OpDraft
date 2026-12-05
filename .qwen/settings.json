@@ -1,0 +1,59 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mvn test:*)",
+      "Bash(mvn -B test:*)",
+      "Bash(mvn -B verify:*)",
+      "Bash(mvn -B clean install -DskipTests)",
+      "Bash(docker compose up:*)",
+      "Bash(docker compose down:*)",
+      "Bash(docker compose ps:*)",
+      "Bash(docker compose logs:*)",
+      "Bash(git status)",
+      "Bash(git log:*)",
+      "Bash(git diff:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)"
+    ],
+    "ask": [
+      "Write(**)",
+      "Edit(**)",
+      "Bash(git push:*)",
+      "Bash(git reset:*)",
+      "Bash(git rebase:*)",
+      "Bash(mvn -B flyway:*)",
+      "Bash(docker compose exec:*)",
+      "Bash(docker run:*)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(**/secrets/**)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Bash(rm -rf:*)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(eval:*)",
+      "Bash(sudo:*)"
+    ]
+  },
+  "tools": {
+    "approvalMode": "default"
+  },
+  "context": {
+    "exclude": [
+      ".env",
+      ".env.*",
+      "**/secrets/**",
+      "**/*.pem",
+      "**/*.key",
+      "**/credentials*",
+      "src/main/resources/application-local.yml"
+    ]
+  }
+}

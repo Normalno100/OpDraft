@@ -1,0 +1,20 @@
+# Секреты и локальная конфигурация — никогда в git
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*
+**/secrets/
+application-local.yml
+
+# Сборка / артефакты
+target/
+build/
+*.class
+*.jar
+
+# Локальные данные
+*.log
+.m2-local/
+node_modules/
