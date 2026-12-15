@@ -1,0 +1,113 @@
+openapi: 3.0.3
+info:
+  title: OpDraft API
+  version: 0.1.0
+  description: |
+    REST-контракт системы разработки бланков переключений.
+
+    OpenAPI-first: этот файл — источник истины для контракта (см. AGENTS.md).
+    Контроллеры и DTO генерируются/сверяются по спецификации; изменение
+    контракта возможно только PR, в котором сначала изменён openapi.yaml.
+
+    Все ошибки — RFC 7807 (application/problem+json).
+
+servers:
+  - url: http://localhost:8080
+
+paths:
+  /actuator/health:
+    get:
+      operationId: getHealth
+      summary: Проверка живости сервиса
+      tags: [system]
+      responses:
+        '200':
+          description: Сервис здоров
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: UP
+
+  /api/v1/blanks:
+    post:
+      operationId: createBlank
+      summary: Создать черновик бланка переключений (заготовка контракта)
+      tags: [blanks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlankCreateRequest'
+      responses:
+        '201':
+          description: Черновик создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlankDto'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '422':
+          description: Верификация не пройдена (детерминированный верификатор core)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Токен Keycloak (ролевая модель — см. архитектуру)
+
+  schemas:
+    Problem:
+      type: object
+      description: Ошибка по RFC 7807
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          example: https://opdraft.ru/errors/verification-failed
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+
+    BlankCreateRequest:
+      type: object
+      required: [substationId]
+      properties:
+        substationId:
+          type: string
+
+    BlankDto:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [DRAFT, VERIFIED, SIGNED, ARCHIVED]
+
+  responses:
+    Problem:
+      description: Ошибка (RFC 7807)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+security:
+  - bearerAuth: []

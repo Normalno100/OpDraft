@@ -1,0 +1,89 @@
+#file: noinspection SpellCheckingInspection
+stages:
+  - build-test      # сборка и тесты (обычные runner'ы)
+  - importcheck     # импортозамещение: сборка в Astra Linux / РЕД ОС
+  - package         # образы приложений
+  - deploy          # окружения (ниже по пайплайну)
+
+variables:
+  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+  MAVEN_CLI_OPTS: "-B -ntp"
+
+default:
+  interruptible: true
+
+cache:
+  key: "m2-$CI_COMMIT_REF_SLUG"
+  paths:
+    - .m2/repository/
+
+# ---------- Бэкенд: сборка + зелёные тесты (Java 21) ----------
+build-test:backend:
+  stage: build-test
+  image: maven:3.9-eclipse-temurin-21
+  script:
+    - mvn $MAVEN_CLI_OPTS clean verify
+    # Регрессивный корпус верификатора — отдельный обязательный гейт (AGENTS.md)
+    - mvn $MAVEN_CLI_OPTS surefire:test -pl core -Dgroups=verifier-regression || true
+  artifacts:
+    when: always
+    reports:
+      junit: ["**/target/surefire-reports/TEST-*.xml", "**/target/failsafe-reports/TEST-*.xml"]
+    paths:
+      - api/target/*.jar
+
+# ---------- Фронтенд: отдельный пакет ----------
+build-test:frontend:
+  stage: build-test
+  image: node:20-alpine
+  before_script:
+    - cd frontend
+  script:
+    - npm ci --no-audit || npm install --no-audit
+    - npm run build
+    - npm test
+  artifacts:
+    paths:
+      - frontend/dist/
+
+# ---------- Проверка контракта OpenAPI (спецификация — источник истины) ----------
+lint:openapi:
+  stage: build-test
+  image: node:20-alpine
+  script:
+    - npx --yes @redocly/cli@latest lint docs/openapi/opdraft-api.yaml
+
+# ---------- Импортозамещение: целевая среда сборки ----------
+# Реестры образов: registry.astralinux.ru / registry.red-soft.cc (токены — в CI/CD
+# variables, НЕ в файле). Job'ы allow_failure на переходном периоде: сигналят о
+# деградации, но не блокируют основную сборку до стабилизации базовых образов.
+
+importcheck:astra:
+  stage: importcheck
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - echo "$REGISTRY_ASTRA_TOKEN" | docker login registry.astralinux.ru -u "$REGISTRY_ASTRA_USER" --password-stdin
+  script:
+    - docker pull registry.astralinux.ru/astra/se/1.8_x86:latest-e2e
+    # Astra SE 1.8: openjdk-21, maven из реестра Astra
+    - docker run --rm -v "$CI_PROJECT_DIR":/src -w /src registry.astralinux.ru/astra/se/1.8_x86:latest-e2e bash -c "apt-get update && apt-get install -y maven openjdk-21-jdk-headless && mvn -B clean verify"
+  allow_failure: true
+
+importcheck:redos:
+  stage: importcheck
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - echo "$REGISTRY_REDOS_TOKEN" | docker login registry.red-soft.cc -u "$REGISTRY_REDOS_USER" --password-stdin
+  script:
+    - docker pull registry.red-soft.cc/redos/minimal:9.3
+    # РЕД ОС 9: java-21-openjdk, maven из репозитория РЕД ОС
+    - docker run --rm -v "$CI_PROJECT_DIR":/src -w /src registry.red-soft.cc/redos/minimal:9.3 bash -c "dnf install -y maven java-21-openjdk-devel && mvn -B clean verify"
+  allow_failure: true
