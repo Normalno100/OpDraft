@@ -23,14 +23,25 @@ build-test:backend:
   image: maven:3.9-eclipse-temurin-21
   script:
     - mvn $MAVEN_CLI_OPTS clean verify
-    # Регрессивный корпус верификатора — отдельный обязательный гейт (AGENTS.md)
-    - mvn $MAVEN_CLI_OPTS surefire:test -pl core -Dgroups=verifier-regression || true
   artifacts:
     when: always
     reports:
       junit: ["**/target/surefire-reports/TEST-*.xml", "**/target/failsafe-reports/TEST-*.xml"]
     paths:
       - api/target/*.jar
+
+# ---------- Регрессивный корпус верификатора: ОБЯЗАТЕЛЬНЫЙ гейт (AGENTS.md, п. 9.4) ----------
+# Падение любого эталона красит пайплайн и блокирует мерж. Скипать/ослаблять нельзя.
+verifier-regression:
+  stage: build-test
+  image: maven:3.9-eclipse-temurin-21
+  needs: [build-test:backend]
+  script:
+    - mvn $MAVEN_CLI_OPTS test -pl core -Dgroups=verifier-regression
+  artifacts:
+    when: always
+    reports:
+      junit: ["core/target/surefire-reports/TEST-*.xml"]
 
 # ---------- Фронтенд: отдельный пакет ----------
 build-test:frontend:
