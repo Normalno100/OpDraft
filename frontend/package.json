@@ -1,0 +1,14 @@
+{
+  "name": "opdraft-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "echo \"no tests yet\" && exit 0"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

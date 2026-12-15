@@ -1,20 +1,26 @@
-# Секреты и локальная конфигурация — никогда в git
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-credentials*
-**/secrets/
-application-local.yml
-
-# Сборка / артефакты
 target/
-build/
-*.class
-*.jar
-
-# Локальные данные
-*.log
-.m2-local/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
 node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnp.*
+.npm
+.eslintcache
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+*.log
+*.tmp

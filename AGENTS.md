@@ -30,10 +30,15 @@ integration  → SCADA (МЭК 60870-5-104, j60870), сервис ЭП, эксп
 
 ## 2. Команды сборки и тестов
 
-Примеры для Maven (Gradle — аналогично: `./gradlew build`, `test`):
+Проект развёрнут как Maven multi-module (root `pom.xml`, модули
+`core / ai-client / integration / api`; фронтенд — отдельный пакет `frontend/`, Node 20).
+Целевой JDK — 21 (в CI: `maven:3.9-eclipse-temurin-21`).
 
 ```bash
-# Сборка всех модулей
+# Сборка всех модулей + тесты (то же, что гоняет CI: mvn -B clean verify)
+mvn -B clean verify
+
+# Быстрая сборка без тестов
 mvn -B clean install -DskipTests
 
 # Все тесты (JUnit 5 + Testcontainers требуют Docker)
@@ -145,6 +150,47 @@ OpenAPI-спецификация синхронизирована с кодом 
   исходный код `core`. Полный прогон политики — `SECURITY.md` §3.
 - **Исключено из контекста агента:** `.env*`, `**/secrets/**`, `*.pem`,
   `*.key`, `**/credentials*`, `application-local.yml`.
+
+## 8. Инфраструктура разработки (развёрнута в этом репозитории)
+
+```
+pom.xml                 — Maven multi-module parent (Java 21, Spring Boot 3.3 BOM)
+core/ ai-client/        — модули бэкенда по архитектуре (пустые заготовки контрактов:
+integration/ api/         Substation, VerificationReport, OpDraftApplication)
+frontend/               — отдельный пакет (Vite; package.json, Dockerfile+nginx)
+docker-compose.yml      — локальный тестовый контур: PostgreSQL 16 + Keycloak 25
+                          (+ отдельная БД для Keycloak). Запуск: docker compose up -d
+keycloak/realm-export.json — realm `opdraft`: клиенты и роли dispatcher/checker/admin
+api/src/main/resources/db/migration/V1__init_schema.sql — стартовая Flyway-миграция
+docs/openapi/opdraft-api.yaml — OpenAPI-контракт (см. ниже)
+.gitlab-ci.yml          — CI: build-test (backend/frontend), lint openapi,
+                          importcheck (Astra Linux SE 1.8 / РЕД ОС 9)
+docs/CODE_STYLE.md      — стиль кода и review-политика
+```
+
+Локальный старт среды:
+
+```bash
+cp .env.example .env            # заполнить НЕбоевые dev-значения
+docker compose up -d postgres keycloak
+mvn -B spring-boot:run -pl api  # приложение (порт 8080, health: /actuator/health)
+```
+
+Конвенции, зафиксированные здесь дополнительно к разделу 3:
+
+- **OpenAPI-first**: `docs/openapi/opdraft-api.yaml` — источник истины для
+  REST-контракта. Сначала меняется спецификация (lint в CI), затем контроллеры
+  и DTO. Ломать контракт можно только PR с явной пометой `BREAKING`.
+- **Review-политика и стиль кода**: см. `docs/CODE_STYLE.md` (Conventional
+  Commits, protected main, минимум 1 human-reviewer, агент не approves сам себя).
+- **Импортозамещение**: целевая среда сборки/эксплуатации — Astra Linux SE 1.8
+  и РЕД ОС 9.x. В CI есть stage `importcheck`, собирающий проект внутри образов
+  этих ОС (`allow_failure: true` на переходном периоде — деградация видна, но не
+  блокирует основную сборку до стабилизации базовых образов). Код, зависящий от
+  glibc-несовместимых нативных библиотек или JDK > целевых реестровых версий,
+  в review не проходит.
+- **Секреты CI** — только в GitLab CI/CD variables (`REGISTRY_*_TOKEN` и др.),
+  никогда в файлах репозитория (см. SECURITY.md, `.gitignore`).
 
 ## 7. Цикл разработки: малые задачи, тесты как гейт
 

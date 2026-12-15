@@ -1,0 +1,46 @@
+{
+  "realm": "opdraft",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "accessTokenLifetime": 900,
+  "clients": [
+    {
+      "clientId": "opdraft-frontend",
+      "name": "OpDraft SPA",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "redirectUris": ["http://localhost:5173/*"],
+      "webOrigins": ["http://localhost:5173"]
+    },
+    {
+      "clientId": "opdraft-service",
+      "name": "OpDraft Backend",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "change-me-in-env",
+      "protocol": "openid-connect",
+      "serviceAccountsEnabled": true
+    }
+  ],
+  "roles": {
+    "realm": [
+      { "name": "dispatcher", "description": "Разработчик бланков" },
+      { "name": "checker", "description": "Проверяющий/утверждающий" },
+      { "name": "admin", "description": "Администратор системы" }
+    ]
+  },
+  "users": [
+    {
+      "username": "dispatcher1",
+      "enabled": true,
+      "firstName": "Диспетчер",
+      "lastName": "Тестовый",
+      "realmRoles": ["dispatcher"],
+      "credentials": [
+        { "type": "password", "value": "dev-only", "temporary": false }
+      ]
+    }
+  ]
+}
