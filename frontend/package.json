@@ -10,5 +10,7 @@
     "test": "echo \"no tests yet\" && exit 0"
   },
   "dependencies": {},
-  "devDependencies": {}
+  "devDependencies": {
+    "vite": "^5.4.10"
+  }
 }
