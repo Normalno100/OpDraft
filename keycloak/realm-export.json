@@ -1,0 +1,38 @@
+{
+  "realm": "opdraft",
+  "displayName": "OpDraft",
+  "enabled": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "OPERATOR",
+        "description": "Оператор — создание и редактирование бланков"
+      },
+      {
+        "name": "DISPATCHER",
+        "description": "Диспетчер — согласование и утверждение"
+      },
+      {
+        "name": "ENGINEER",
+        "description": "Инженер — настройка правил и нормативки"
+      },
+      {
+        "name": "ADMIN",
+        "description": "Администратор — управление системой"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "opdraft-api",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "publicClient": false,
+      "redirectUris": ["http://localhost:8080/*", "http://localhost:5173/*"],
+      "webOrigins": ["http://localhost:8080", "http://localhost:5173"],
+      "authorizationServicesEnabled": false
+    }
+  ]
+}
