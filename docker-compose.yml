@@ -1,0 +1,94 @@
+# OpDraft — локальная dev-среда
+# Запуск: docker compose up -d
+#
+# Поднимает:
+#   postgres:16          — основная БД (5432)
+#   keycloak:25          — аутентификация / OIDC (8085)
+#   opdraft-backend      — заглушка бэкенда (8080)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: opdraft-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-opdraft}
+      POSTGRES_USER: ${POSTGRES_USER:-opdraft}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opdraft_dev}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - opdraft_pgdata:/var/lib/postgresql/data
+      - ./docker/init-keycloak-db.sql:/docker-entrypoint-initdb.d/01-init-keycloak.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - opdraft
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:25.0.6
+    container_name: opdraft-keycloak
+    restart: unless-stopped
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN_USER:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: ${POSTGRES_USER:-opdraft}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-opdraft_dev}
+      KC_HOSTNAME: localhost
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_PORT: "8080"
+      KC_FEATURES: "admin-fine-grained-authz"
+    command: start-dev --import-realm
+    ports:
+      - "${KEYCLOAK_HTTP_PORT:-8085}:8080"
+    volumes:
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Healthcheck omitted: Keycloak 25 has no built-in HTTP health endpoint;
+    # the service is verified externally (openid-configuration, port 8080).
+    networks:
+      - opdraft
+
+  opdraft-backend:
+    build:
+      context: ./backend-stub
+      dockerfile: Dockerfile
+    image: "${OPDRAFT_IMAGE:-opdraft/backend}:${OPDRAFT_TAG:-latest}"
+    container_name: opdraft-backend
+    restart: unless-stopped
+    environment:
+      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE:-local}
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${POSTGRES_DB:-opdraft}
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-opdraft}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-opdraft_dev}
+      - MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS=always
+      - MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,info
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health > /dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+    networks:
+      - opdraft
+
+volumes:
+  opdraft_pgdata:
+    driver: local
+
+networks:
+  opdraft:
+    driver: bridge
