@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>ru.opdraft</groupId>
+    <artifactId>opdraft-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>opdraft-integration</artifactId>
+  <name>OpDraft :: Integration</name>
+  <description>Внешние контуры: SCADA (МЭК 60870-5-104), сервис ЭП, экспорт в SIEM.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>ru.opdraft</groupId>
+      <artifactId>opdraft-core</artifactId>
+    </dependency>
+  </dependencies>
+</project>

@@ -1,0 +1,15 @@
+package ru.opdraft.api.repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import ru.opdraft.api.entity.DeviceAlias;
+
+import java.util.List;
+
+public interface DeviceAliasRepository extends JpaRepository<DeviceAlias, Long> {
+
+    List<DeviceAlias> findByDeviceId(Long deviceId);
+
+    List<DeviceAlias> findByAliasIgnoreCase(String alias);
+
+    List<DeviceAlias> findByNormalizedAlias(String normalizedAlias);
+}
