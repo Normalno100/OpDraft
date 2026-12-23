@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import ru.opdraft.api.entity.Device;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface DeviceRepository
         extends JpaRepository<Device, Long>, JpaSpecificationExecutor<Device> {
@@ -12,4 +13,6 @@ public interface DeviceRepository
     List<Device> findByBayId(Long bayId);
 
     List<Device> findByNameContainingIgnoreCase(String fragment);
+
+    Optional<Device> findFirstByBayIdAndName(Long bayId, String name);
 }
