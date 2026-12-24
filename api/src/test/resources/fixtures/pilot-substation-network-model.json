@@ -1,0 +1,118 @@
+{
+  "substationId": "ps:ПС-10 «Пилотная»",
+  "substationName": "ПС-10 «Пилотная»",
+  "bays": [
+    {
+      "id": "bay:Секционный выключатель",
+      "name": "Секционный выключатель",
+      "voltageClass": "KV_10"
+    },
+    {
+      "id": "bay:Секция 1 шин 10 кВ",
+      "name": "Секция 1 шин 10 кВ",
+      "voltageClass": "KV_10"
+    },
+    {
+      "id": "bay:Секция 2 шин 10 кВ",
+      "name": "Секция 2 шин 10 кВ",
+      "voltageClass": "KV_10"
+    }
+  ],
+  "devices": [
+    {
+      "id": "dev:Ввод 1",
+      "bayId": "bay:Секция 1 шин 10 кВ",
+      "name": "Ввод 1",
+      "type": "BREAKER",
+      "state": "CLOSED",
+      "controlPlaces": ["LOCAL", "REMOTE"],
+      "aliases": ["ввод 1 т-1", "q1"]
+    },
+    {
+      "id": "dev:Ввод 2",
+      "bayId": "bay:Секция 2 шин 10 кВ",
+      "name": "Ввод 2",
+      "type": "BREAKER",
+      "state": "OPEN",
+      "controlPlaces": ["LOCAL", "REMOTE"],
+      "aliases": ["q2"]
+    },
+    {
+      "id": "dev:ЗН-10-1",
+      "bayId": "bay:Секция 1 шин 10 кВ",
+      "name": "ЗН-10-1",
+      "type": "GROUNDING_SWITCH",
+      "state": "OPEN",
+      "controlPlaces": ["LOCAL"],
+      "aliases": []
+    },
+    {
+      "id": "dev:Л-10-1",
+      "bayId": "bay:Секция 1 шин 10 кВ",
+      "name": "Л-10-1",
+      "type": "DISCONNECTOR",
+      "state": "OPEN",
+      "controlPlaces": ["LOCAL"],
+      "aliases": ["qs-10-1"]
+    },
+    {
+      "id": "dev:Л-10-2",
+      "bayId": "bay:Секция 2 шин 10 кВ",
+      "name": "Л-10-2",
+      "type": "DISCONNECTOR",
+      "state": "OPEN",
+      "controlPlaces": ["LOCAL"],
+      "aliases": ["qs-10-2"]
+    },
+    {
+      "id": "dev:ПЗ-10-2",
+      "bayId": "bay:Секция 2 шин 10 кВ",
+      "name": "ПЗ-10-2",
+      "type": "PORTABLE_GROUNDING",
+      "state": "UNKNOWN",
+      "controlPlaces": ["LOCAL"],
+      "aliases": []
+    },
+    {
+      "id": "dev:СВ-10",
+      "bayId": "bay:Секционный выключатель",
+      "name": "СВ-10",
+      "type": "BREAKER",
+      "state": "OPEN",
+      "controlPlaces": ["LOCAL", "REMOTE"],
+      "aliases": ["q-sv"]
+    }
+  ],
+  "conductors": [],
+  "groundings": [
+    {
+      "id": "gr:Ввод 1:ЗН-1:BUILT_IN",
+      "deviceId": "dev:Ввод 1",
+      "name": "ЗН-1",
+      "type": "BUILT_IN",
+      "applied": false
+    },
+    {
+      "id": "gr:Ввод 2:ЗН-2:BUILT_IN",
+      "deviceId": "dev:Ввод 2",
+      "name": "ЗН-2",
+      "type": "BUILT_IN",
+      "applied": false
+    },
+    {
+      "id": "gr:ЗН-10-1:Заземление Л-10-1:BUILT_IN",
+      "deviceId": "dev:ЗН-10-1",
+      "name": "Заземление Л-10-1",
+      "type": "BUILT_IN",
+      "applied": false
+    },
+    {
+      "id": "gr:ПЗ-10-2:Переносное заземление №1:PORTABLE",
+      "deviceId": "dev:ПЗ-10-2",
+      "name": "Переносное заземление №1",
+      "type": "PORTABLE",
+      "applied": false
+    }
+  ],
+  "energizedSourceIds": []
+}

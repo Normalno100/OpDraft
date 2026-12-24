@@ -12,6 +12,8 @@ public interface GroundingRepository extends JpaRepository<Grounding, Long> {
 
     List<Grounding> findByDeviceId(Long deviceId);
 
+    List<Grounding> findByDeviceBaySubstationId(Long substationId);
+
     List<Grounding> findByNameContainingIgnoreCase(String fragment);
 
     Optional<Grounding> findFirstByDeviceIdAndNameAndType(Long deviceId, String name, GroundingType type);

@@ -12,6 +12,8 @@ public interface DeviceRepository
 
     List<Device> findByBayId(Long bayId);
 
+    List<Device> findByBaySubstationId(Long substationId);
+
     List<Device> findByNameContainingIgnoreCase(String fragment);
 
     Optional<Device> findFirstByBayIdAndName(Long bayId, String name);

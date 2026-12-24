@@ -1,5 +1,6 @@
 package ru.opdraft.api.service;
 
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -47,6 +48,7 @@ public class BayService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = NetworkModelService.CACHE, allEntries = true)
     public BayDto create(BayRequest request) {
         Substation substation = substationRepository.findById(request.substationId())
                 .orElseThrow(() -> new ResourceNotFoundException("Substation", request.substationId()));
@@ -56,6 +58,7 @@ public class BayService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = NetworkModelService.CACHE, allEntries = true)
     public BayDto update(Long id, BayRequest request) {
         Bay bay = bayRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bay", id));

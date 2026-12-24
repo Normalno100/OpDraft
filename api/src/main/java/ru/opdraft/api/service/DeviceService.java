@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.criteria.Join;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -67,6 +68,7 @@ public class DeviceService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = NetworkModelService.CACHE, allEntries = true)
     public DeviceDto create(DeviceRequest request) {
         Bay bay = bayRepository.findById(request.bayId())
                 .orElseThrow(() -> new ResourceNotFoundException("Bay", request.bayId()));
@@ -77,6 +79,7 @@ public class DeviceService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = NetworkModelService.CACHE, allEntries = true)
     public DeviceDto update(Long id, DeviceRequest request) {
         Device device = deviceRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Device", id));
