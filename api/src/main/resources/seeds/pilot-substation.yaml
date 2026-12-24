@@ -1,0 +1,73 @@
+# Эталонный сид пилотной подстанции: две секции шин 6–10 кВ.
+# Формат описан в docs/model-schema.md.
+schemaVersion: 1
+substation:
+  name: "ПС-10 «Пилотная»"
+  voltageKv: 10.0
+  description: "Пилотная подстанция: две секции шин 6–10 кВ"
+  scheme: TWO_SECTIONS
+bays:
+  - name: "Секция 1 шин 10 кВ"
+    voltageKv: 10.0
+    devices:
+      - name: "Ввод 1"
+        type: BREAKER
+        state: CLOSED
+        controlPlaces: [LOCAL, REMOTE]
+        aliases:
+          - alias: "Q1"
+            source: MANUAL
+          - alias: "Ввод 1 Т-1"
+            source: AUTO
+        groundings:
+          - name: "ЗН-1"
+            type: BUILT_IN
+      - name: "Л-10-1"
+        type: DISCONNECTOR
+        state: OPEN
+        controlPlaces: [LOCAL]
+        aliases:
+          - alias: "QS-10-1"
+      - name: "ЗН-10-1"
+        type: GROUNDING_SWITCH
+        state: OPEN
+        controlPlaces: [LOCAL]
+        groundings:
+          - name: "Заземление Л-10-1"
+            type: BUILT_IN
+  - name: "Секция 2 шин 10 кВ"
+    voltageKv: 10.0
+    devices:
+      - name: "Ввод 2"
+        type: BREAKER
+        state: OPEN
+        controlPlaces: [LOCAL, REMOTE]
+        aliases:
+          - alias: "Q2"
+            source: MANUAL
+        groundings:
+          - name: "ЗН-2"
+            type: BUILT_IN
+      - name: "Л-10-2"
+        type: DISCONNECTOR
+        state: OPEN
+        controlPlaces: [LOCAL]
+        aliases:
+          - alias: "QS-10-2"
+      - name: "ПЗ-10-2"
+        type: PORTABLE_GROUNDING
+        state: UNKNOWN
+        controlPlaces: [LOCAL]
+        groundings:
+          - name: "Переносное заземление №1"
+            type: PORTABLE
+  - name: "Секционный выключатель"
+    voltageKv: 10.0
+    devices:
+      - name: "СВ-10"
+        type: BREAKER
+        state: OPEN
+        controlPlaces: [LOCAL, REMOTE]
+        aliases:
+          - alias: "Q-SV"
+            source: MANUAL
