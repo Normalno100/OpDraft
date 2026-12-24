@@ -23,7 +23,8 @@ import java.util.Map;
 
 /**
  * Заготовка RBAC. Чтение справочников доступно любому аутентифицированному
- * пользователю, запись и правка — только ролям ENGINEER и ADMIN.
+ * пользователю, чтение модели сети — роли OPERATOR и выше (OPERATOR,
+ * DISPATCHER, ENGINEER, ADMIN), запись и правка — только ролям ENGINEER и ADMIN.
  *
  * <p>Аутентификация пока подменена {@link StubKeycloakAuthenticationFilter};
  * после подключения Keycloak он заменяется на OAuth2 Resource Server.
@@ -42,6 +43,10 @@ public class SecurityConfig {
             "/device-aliases/**",
             "/groundings/**"
     };
+    /** Иерархия ролей: OPERATOR < DISPATCHER < ENGINEER < ADMIN. */
+    private static final String[] NETWORK_READ_ROLES = {
+            "OPERATOR", "DISPATCHER", "ENGINEER", "ADMIN"
+    };
 
     @Bean
     public SecurityFilterChain apiSecurityFilterChain(HttpSecurity http,
@@ -58,6 +63,7 @@ public class SecurityConfig {
                 .addFilterBefore(stubKeycloakFilter, AnonymousAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(ACTUATOR_HEALTH, ACTUATOR_INFO).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/network/**").hasAnyRole(NETWORK_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, REFERENCE_PATHS).authenticated()
                         .requestMatchers(HttpMethod.POST, REFERENCE_PATHS)
                         .hasAnyRole("ENGINEER", "ADMIN")

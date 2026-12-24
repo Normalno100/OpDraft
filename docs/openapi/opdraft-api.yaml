@@ -1,0 +1,295 @@
+openapi: 3.0.3
+info:
+  title: OpDraft API
+  version: 0.1.0
+  description: >
+    REST-контракт системы поддержки разработки бланков переключений.
+    Источник истины для REST-слоя: сначала спецификация, затем контроллеры и DTO.
+  contact:
+    name: OpDraft
+  license:
+    name: Proprietary
+servers:
+  - url: /
+tags:
+  - name: Network
+    description: Чтение формальной модели сети подстанции для фронтенда и верификатора.
+paths:
+  /network/{substationId}:
+    get:
+      tags: [Network]
+      operationId: getNetworkModel
+      summary: Модель сети подстанции
+      description: >
+        Возвращает неизменяемый снимок модели сети: узлы схемы (присоединения,
+        аппараты и проводники), аппараты с текущими состояниями, активные
+        заземления и рёбра графа проводимостей. Доступ — роль `OPERATOR` и выше
+        (`OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`).
+      security:
+        - opdraftRoles: [OPERATOR, DISPATCHER, ENGINEER, ADMIN]
+      parameters:
+        - name: substationId
+          in: path
+          required: true
+          description: >
+            Идентификатор подстанции: числовой id из справочника `/substations`
+            (основной вариант для фронтенда), либо строковый id модели
+            `ps:<наименование>` / само наименование подстанции.
+          schema:
+            type: string
+            minLength: 1
+            example: "1"
+          examples:
+            dbId:
+              summary: Числовой идентификатор подстанции
+              value: "1"
+            modelId:
+              summary: Идентификатор модели сети
+              value: "ps:ПС-10 «Пилотная»"
+      responses:
+        "200":
+          description: Снимок модели сети подстанции.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkView"
+              example:
+                substationId: "ps:ПС-10 «Пилотная»"
+                substationName: "ПС-10 «Пилотная»"
+                nodes:
+                  - id: "bay:Секция 1 шин 10 кВ"
+                    name: "Секция 1 шин 10 кВ"
+                    kind: BAY
+                    voltageClass: KV_10
+                    nominalKv: 10.0
+                devices:
+                  - id: "dev:Ввод 1"
+                    bayId: "bay:Секция 1 шин 10 кВ"
+                    name: "Ввод 1"
+                    type: BREAKER
+                    state: CLOSED
+                    controlPlaces: [LOCAL, REMOTE]
+                    aliases: ["ввод 1 т-1", "q1"]
+                activeGroundings: []
+                topologyEdges: []
+                energizedSourceIds: []
+        "401":
+          description: Требуется аутентификация.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Недостаточно прав (роль ниже `OPERATOR` или неизвестная роль).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Подстанция не найдена.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+components:
+  securitySchemes:
+    opdraftRoles:
+      type: apiKey
+      in: header
+      name: X-Opdraft-Roles
+      description: >
+        Заглушка аутентификации в dev/тестовом контуре (вместе с
+        `X-Opdraft-User`); после подключения Keycloak заменяется на OAuth2 JWT.
+  schemas:
+    NetworkView:
+      type: object
+      description: Снимок модели сети подстанции.
+      required:
+        - substationId
+        - substationName
+        - nodes
+        - devices
+        - activeGroundings
+        - topologyEdges
+        - energizedSourceIds
+      properties:
+        substationId:
+          type: string
+          description: Идентификатор модели сети (`ps:<наименование>`).
+          example: "ps:ПС-10 «Пилотная»"
+        substationName:
+          type: string
+          example: "ПС-10 «Пилотная»"
+        nodes:
+          type: array
+          description: >
+            Вершины схемы: присоединения, аппараты (концевые узлы проводников)
+            и проводники (вершины графа проводимостей). Отсортированы по id.
+          items:
+            $ref: "#/components/schemas/NetworkNode"
+        devices:
+          type: array
+          description: Аппараты с текущими коммутационными состояниями, отсортированы по id.
+          items:
+            $ref: "#/components/schemas/DeviceState"
+        activeGroundings:
+          type: array
+          description: Только наложенные заземления (`applied = true`), отсортированы по id.
+          items:
+            $ref: "#/components/schemas/Grounding"
+        topologyEdges:
+          type: array
+          description: >
+            Рёбра графа проводимостей: последовательный аппарат между двумя
+            проводниками; `conducting = true`, если аппарат замкнут.
+          items:
+            $ref: "#/components/schemas/TopologyEdge"
+        energizedSourceIds:
+          type: array
+          description: Активные источники питания (id проводников или узлов).
+          items:
+            type: string
+    NetworkNode:
+      type: object
+      description: Узел схемы подстанции.
+      required:
+        - id
+        - name
+        - kind
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [BAY, DEVICE, CONDUCTOR]
+        voltageClass:
+          type: string
+          nullable: true
+          description: Заполнено для узлов BAY и CONDUCTOR.
+          enum:
+            - KV_0_4
+            - KV_6
+            - KV_10
+            - KV_20
+            - KV_35
+            - KV_110
+            - KV_220
+            - KV_330
+            - KV_500
+            - KV_750
+        nominalKv:
+          type: number
+          format: double
+          nullable: true
+          description: Номинальное напряжение, кВ; заполнено для BAY и CONDUCTOR.
+        fromNodeId:
+          type: string
+          nullable: true
+          description: Начальный узел проводника; заполнено только для CONDUCTOR.
+        toNodeId:
+          type: string
+          nullable: true
+          description: Конечный узел проводника; заполнено только для CONDUCTOR.
+        energized:
+          type: boolean
+          nullable: true
+          description: >
+            Признак питания Conductor от активного источника через замкнутые
+            аппараты (BFS); для BAY и DEVICE равен null.
+    DeviceState:
+      type: object
+      description: Аппарат первичной схемы и его текущее состояние.
+      required:
+        - id
+        - bayId
+        - name
+        - type
+        - state
+        - controlPlaces
+        - aliases
+      properties:
+        id:
+          type: string
+        bayId:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          enum: [BREAKER, DISCONNECTOR, GROUNDING_SWITCH, PORTABLE_GROUNDING]
+        state:
+          type: string
+          enum: [CLOSED, OPEN, UNKNOWN]
+        controlPlaces:
+          type: array
+          items:
+            type: string
+            enum: [LOCAL, REMOTE]
+        aliases:
+          type: array
+          description: Нормализованные синонимы наименования аппарата.
+          items:
+            type: string
+    Grounding:
+      type: object
+      description: Наложенное заземление аппарата.
+      required:
+        - id
+        - deviceId
+        - name
+        - type
+      properties:
+        id:
+          type: string
+        deviceId:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          enum: [BUILT_IN, PORTABLE]
+    TopologyEdge:
+      type: object
+      description: Связь двух проводников через последовательный коммутационный аппарат.
+      required:
+        - deviceId
+        - fromConductorId
+        - toConductorId
+        - conducting
+      properties:
+        deviceId:
+          type: string
+        fromConductorId:
+          type: string
+        toConductorId:
+          type: string
+        conducting:
+          type: boolean
+          description: Истина, если аппарат находится в положении CLOSED.
+    Problem:
+      type: object
+      description: Ошибка в формате RFC 7807 (application/problem+json).
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+          description: Код ошибки домена.
