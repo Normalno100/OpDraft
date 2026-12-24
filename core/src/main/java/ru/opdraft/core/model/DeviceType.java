@@ -11,4 +11,9 @@ public enum DeviceType {
     public boolean isSwitching() {
         return this != PORTABLE_GROUNDING;
     }
+
+    /** Способен ли аппарат последовательно соединять два проводника (не заземляющий). */
+    public boolean isSeriesSwitching() {
+        return this == BREAKER || this == DISCONNECTOR;
+    }
 }

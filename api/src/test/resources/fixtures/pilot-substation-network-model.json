@@ -114,5 +114,6 @@
       "applied": false
     }
   ],
-  "energizedSourceIds": []
+  "energizedSourceIds": [],
+  "topologyEdges": []
 }
