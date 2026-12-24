@@ -10,6 +10,8 @@ public interface DeviceAliasRepository extends JpaRepository<DeviceAlias, Long> 
 
     List<DeviceAlias> findByDeviceId(Long deviceId);
 
+    List<DeviceAlias> findByDeviceBaySubstationId(Long substationId);
+
     List<DeviceAlias> findByAliasIgnoreCase(String alias);
 
     List<DeviceAlias> findByNormalizedAlias(String normalizedAlias);

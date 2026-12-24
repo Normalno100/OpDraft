@@ -1,5 +1,6 @@
 package ru.opdraft.api.service;
 
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -39,6 +40,7 @@ public class SubstationService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = NetworkModelService.CACHE, allEntries = true)
     public SubstationDto create(SubstationRequest request) {
         Substation substation = new Substation(request.name(), request.voltageKv(), request.description());
         substation.setCreatedBy(CurrentActor.name());
@@ -46,6 +48,7 @@ public class SubstationService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = NetworkModelService.CACHE, allEntries = true)
     public SubstationDto update(Long id, SubstationRequest request) {
         Substation substation = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Substation", id));

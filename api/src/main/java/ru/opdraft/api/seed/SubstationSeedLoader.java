@@ -3,6 +3,7 @@ package ru.opdraft.api.seed;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +25,7 @@ import ru.opdraft.api.seed.SubstationSeed.BaySpec;
 import ru.opdraft.api.seed.SubstationSeed.DeviceSpec;
 import ru.opdraft.api.seed.SubstationSeed.GroundingSpec;
 import ru.opdraft.api.seed.SubstationSeed.SubstationSpec;
+import ru.opdraft.api.service.NetworkModelService;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -74,6 +76,7 @@ public class SubstationSeedLoader {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = NetworkModelService.CACHE, allEntries = true)
     public SeedLoadResult load(Resource resource, String actor) {
         String filename = resource.getFilename();
         SeedFormat format = SeedFormat.fromFilename(filename);
@@ -86,6 +89,7 @@ public class SubstationSeedLoader {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = NetworkModelService.CACHE, allEntries = true)
     public SeedLoadResult load(InputStream input, SeedFormat format, String actor) {
         SubstationSeed seed = parser.parse(input, format);
         String effectiveActor = StringUtils.hasText(actor) ? actor.trim() : DEFAULT_ACTOR;
