@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "error-08-blocking-rule-violation",
+  "description": "Включение заземляющего ножа под напряжением (правило PILOT-BR-001)",
+  "operations": [
+    {"id": "op-1", "type": "CONNECT", "targetDeviceId": "dev-gs", "controlPlace": "LOCAL"}
+  ],
+  "expectedIssues": [
+    {
+      "type": "BLOCKING_RULE_VIOLATION",
+      "operationId": "op-1",
+      "deviceId": "dev-gs",
+      "ruleId": "PILOT-BR-001"
+    }
+  ]
+}

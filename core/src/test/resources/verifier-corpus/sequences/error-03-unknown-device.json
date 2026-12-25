@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "error-03-unknown-device",
+  "description": "Операция ссылается на отсутствующий в модели сети аппарат",
+  "operations": [
+    {"id": "op-1", "type": "DISCONNECT", "targetDeviceId": "dev-missing"}
+  ],
+  "expectedIssues": [
+    {
+      "type": "UNKNOWN_DEVICE",
+      "operationId": "op-1",
+      "deviceId": "dev-missing",
+      "ruleId": "UNKNOWN_DEVICE"
+    }
+  ]
+}

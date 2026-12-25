@@ -14,4 +14,13 @@
   <name>OpDraft :: Core</name>
   <description>Ядро: модель сети, детерминированный верификатор, конечный автомат бланка.
                БЕЗ зависимостей от Spring / ai-client / api / integration (граница доверия ИИ).</description>
+
+  <dependencies>
+    <!-- Только для чтения JSON-фикстур регрессионного корпуса в тестах. -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
 </project>

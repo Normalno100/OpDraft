@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "valid-01-breaker-toggle",
+  "description": "Отключение и повторное включение выключателя ввода",
+  "operations": [
+    {"id": "op-1", "type": "DISCONNECT", "targetDeviceId": "dev-br", "controlPlace": "REMOTE"},
+    {"id": "op-2", "type": "CONNECT", "targetDeviceId": "dev-br", "controlPlace": "REMOTE"}
+  ],
+  "expectedIssues": []
+}

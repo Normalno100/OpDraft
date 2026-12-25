@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "error-07-order-already-closed",
+  "description": "Повторная операция включения уже включённого выключателя",
+  "operations": [
+    {"id": "op-1", "type": "CONNECT", "targetDeviceId": "dev-br", "controlPlace": "REMOTE"}
+  ],
+  "expectedIssues": [
+    {
+      "type": "ORDER_VIOLATION",
+      "operationId": "op-1",
+      "deviceId": "dev-br",
+      "ruleId": "ORDER_VIOLATION"
+    }
+  ]
+}

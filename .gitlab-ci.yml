@@ -31,13 +31,14 @@ build-test:backend:
       - api/target/*.jar
 
 # ---------- Регрессивный корпус верификатора: ОБЯЗАТЕЛЬНЫЙ гейт (AGENTS.md, п. 9.4) ----------
-# Падение любого эталона красит пайплайн и блокирует мерж. Скипать/ослаблять нельзя.
+# Падение любого эталона JSON-корпуса или бенчмарка 100 операций красит пайплайн
+# и блокирует мерж. Скипать/ослаблять нельзя.
 verifier-regression:
   stage: build-test
   image: maven:3.9-eclipse-temurin-21
   needs: [build-test:backend]
   script:
-    - mvn $MAVEN_CLI_OPTS test -pl core -Dgroups=verifier-regression
+    - mvn $MAVEN_CLI_OPTS test -pl core -Dgroups=verifier-regression -DfailIfNoTests=true
   artifacts:
     when: always
     reports:

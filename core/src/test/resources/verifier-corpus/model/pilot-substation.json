@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "substationId": "ps-1",
+  "substationName": "ПС-10 «Пилотная»",
+  "bays": [
+    {
+      "id": "bay-1",
+      "name": "Секция 1 шин 10 кВ",
+      "voltageClass": "KV_10"
+    },
+    {
+      "id": "bay-2",
+      "name": "Секция 2 шин 10 кВ",
+      "voltageClass": "KV_10"
+    }
+  ],
+  "devices": [
+    {
+      "id": "dev-br",
+      "bayId": "bay-1",
+      "name": "Ввод 1",
+      "type": "BREAKER",
+      "state": "CLOSED",
+      "controlPlaces": ["LOCAL", "REMOTE"],
+      "aliases": ["Q1"]
+    },
+    {
+      "id": "dev-ds",
+      "bayId": "bay-2",
+      "name": "Л-10-1",
+      "type": "DISCONNECTOR",
+      "state": "CLOSED",
+      "controlPlaces": ["LOCAL", "REMOTE"],
+      "aliases": []
+    },
+    {
+      "id": "dev-gs",
+      "bayId": "bay-2",
+      "name": "ЗН-10-1",
+      "type": "GROUNDING_SWITCH",
+      "state": "OPEN",
+      "controlPlaces": ["LOCAL"],
+      "aliases": []
+    },
+    {
+      "id": "dev-sw",
+      "bayId": "bay-2",
+      "name": "Л-10-2",
+      "type": "DISCONNECTOR",
+      "state": "OPEN",
+      "controlPlaces": ["LOCAL"],
+      "aliases": []
+    },
+    {
+      "id": "dev-unk",
+      "bayId": "bay-2",
+      "name": "Л-10-3",
+      "type": "BREAKER",
+      "state": "UNKNOWN",
+      "controlPlaces": ["LOCAL"],
+      "aliases": []
+    },
+    {
+      "id": "dev-pg",
+      "bayId": "bay-2",
+      "name": "ПЗ-10-2",
+      "type": "PORTABLE_GROUNDING",
+      "state": "UNKNOWN",
+      "controlPlaces": ["LOCAL"],
+      "aliases": []
+    }
+  ],
+  "conductors": [
+    {
+      "id": "c-src",
+      "name": "Ввод 1",
+      "fromNodeId": "dev-br",
+      "toNodeId": "bay-1",
+      "voltageClass": "KV_10"
+    },
+    {
+      "id": "c-gs",
+      "name": "Шина ЗН",
+      "fromNodeId": "dev-ds",
+      "toNodeId": "dev-gs",
+      "voltageClass": "KV_10"
+    },
+    {
+      "id": "c-load",
+      "name": "Л-10-1",
+      "fromNodeId": "dev-ds",
+      "toNodeId": "bay-2",
+      "voltageClass": "KV_10"
+    }
+  ],
+  "groundings": [
+    {
+      "id": "gr-br",
+      "deviceId": "dev-br",
+      "name": "ЗН-1",
+      "type": "BUILT_IN",
+      "applied": false
+    },
+    {
+      "id": "gr-gs",
+      "deviceId": "dev-gs",
+      "name": "Заземление Л-10-1",
+      "type": "BUILT_IN",
+      "applied": false
+    },
+    {
+      "id": "gr-sw",
+      "deviceId": "dev-sw",
+      "name": "ЗН-2",
+      "type": "BUILT_IN",
+      "applied": false
+    },
+    {
+      "id": "gr-pg",
+      "deviceId": "dev-pg",
+      "name": "Переносное заземление №1",
+      "type": "PORTABLE",
+      "applied": false
+    }
+  ],
+  "energizedSourceIds": ["c-src"],
+  "topologyEdges": [
+    {
+      "deviceId": "dev-br",
+      "fromConductorId": "c-src",
+      "toConductorId": "c-gs"
+    },
+    {
+      "deviceId": "dev-ds",
+      "fromConductorId": "c-gs",
+      "toConductorId": "c-load"
+    }
+  ]
+}

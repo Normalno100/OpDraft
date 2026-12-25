@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "valid-07-checks-only",
+  "description": "Последовательность только из проверочных и организационных операций",
+  "operations": [
+    {"id": "op-1", "type": "CHECK_ABSENT_VOLTAGE", "targetDeviceId": "dev-ds", "controlPlace": "REMOTE"},
+    {"id": "op-2", "type": "CHECK_LOCKOUT", "targetDeviceId": "dev-ds", "controlPlace": "REMOTE"},
+    {"id": "op-3", "type": "HANG_SIGN", "targetDeviceId": "dev-br", "controlPlace": "REMOTE"},
+    {"id": "op-4", "type": "NOTIFY_DISPATCHER", "targetDeviceId": "dev-br", "controlPlace": "REMOTE"},
+    {"id": "op-5", "type": "CHECK_POSITION", "targetDeviceId": "dev-gs", "controlPlace": "LOCAL"}
+  ],
+  "expectedIssues": []
+}

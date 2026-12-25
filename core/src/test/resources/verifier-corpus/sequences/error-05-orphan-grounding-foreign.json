@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "error-05-orphan-grounding-foreign",
+  "description": "Заземление принадлежит другому аппарату",
+  "operations": [
+    {"id": "op-1", "type": "GROUND", "targetDeviceId": "dev-ds", "groundingId": "gr-gs", "controlPlace": "LOCAL"}
+  ],
+  "expectedIssues": [
+    {
+      "type": "ORPHAN_GROUNDING",
+      "operationId": "op-1",
+      "deviceId": "dev-ds",
+      "ruleId": "ORPHAN_GROUNDING"
+    }
+  ]
+}
