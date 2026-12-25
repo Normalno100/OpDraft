@@ -9,6 +9,7 @@ import ru.opdraft.core.model.OperationType;
 import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,26 +30,36 @@ final class BlockingRuleEngine {
             }
             boolean matched = evaluate(rule.condition(), model, target, operation, priorApplied);
             if (rule.mode() == BlockingRuleMode.FORBID && matched) {
-                issues.add(new VerificationIssue(
-                        VerificationIssueType.BLOCKING_RULE_VIOLATION,
-                        operation.id(),
-                        target.id(),
-                        "Нарушено правило блокировки '" + rule.ruleId() + "': " + rule.description(),
-                        rule.ruleId(),
-                        rule.normativeRef(),
-                        rule.severity()));
+                issues.add(ruleIssue(rule, target, operation));
             } else if (rule.mode() == BlockingRuleMode.REQUIRE && !matched) {
-                issues.add(new VerificationIssue(
-                        VerificationIssueType.MISSED_PREREQUISITE,
-                        operation.id(),
-                        target.id(),
-                        "Не выполнена обязательная предпосылка '" + rule.ruleId() + "': "
-                                + rule.description(),
-                        rule.ruleId(),
-                        rule.normativeRef(),
-                        rule.severity()));
+                issues.add(ruleIssue(rule, target, operation));
             }
         }
+    }
+
+    private static VerificationIssue ruleIssue(BlockingRule rule, Device target, Operation operation) {
+        boolean forbidden = rule.mode() == BlockingRuleMode.FORBID;
+        VerificationIssueType type = forbidden
+                ? VerificationIssueType.BLOCKING_RULE_VIOLATION
+                : VerificationIssueType.MISSED_PREREQUISITE;
+        String template = forbidden
+                ? IssueMessageTemplates.BLOCKING_RULE_VIOLATION
+                : IssueMessageTemplates.MISSED_PREREQUISITE;
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put("operation", operation.id());
+        values.put("device", target.name());
+        values.put("normativeRef", rule.normativeRef());
+        values.put("ruleId", rule.ruleId());
+        values.put("ruleDescription", rule.description());
+        String message = IssueMessageTemplates.render(template, values);
+        return new VerificationIssue(
+                type,
+                operation.id(),
+                target.id(),
+                message,
+                rule.ruleId(),
+                rule.normativeRef(),
+                rule.severity());
     }
 
     private static boolean evaluate(RulePredicate predicate, NetworkModel model, Device target,

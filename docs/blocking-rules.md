@@ -77,7 +77,9 @@ VerificationReport: BLOCKING_RULE_VIOLATION / MISSED_PREREQUISITE
   замечание `MISSED_PREREQUISITE`.
 
 В обоих случаях в `VerificationIssue` переносятся `code` → `ruleId`,
-`description` → текст сообщения, `severity` и `normative_ref`.
+`severity` и `normative_ref`. `description` подставляется в человекочитаемый
+шаблон сообщения вместе с номером операции, именем аппарата и `normative_ref`
+(см. `docs/verification-messages.md`).
 
 ### 2.2 Узлы предиката
 
