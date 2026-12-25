@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "error-09-missed-prerequisite",
+  "description": "Наложение заземления без предварительной проверки отсутствия напряжения",
+  "operations": [
+    {"id": "op-1", "type": "GROUND", "targetDeviceId": "dev-sw", "groundingId": "gr-sw", "controlPlace": "LOCAL"}
+  ],
+  "expectedIssues": [
+    {
+      "type": "MISSED_PREREQUISITE",
+      "operationId": "op-1",
+      "deviceId": "dev-sw",
+      "ruleId": "PILOT-PR-001"
+    }
+  ]
+}

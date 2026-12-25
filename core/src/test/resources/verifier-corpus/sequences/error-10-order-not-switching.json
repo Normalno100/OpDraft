@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "error-10-order-not-switching",
+  "description": "Попытка коммутации переносного заземления как коммутационного аппарата",
+  "operations": [
+    {"id": "op-1", "type": "CONNECT", "targetDeviceId": "dev-pg", "controlPlace": "LOCAL"}
+  ],
+  "expectedIssues": [
+    {
+      "type": "ORDER_VIOLATION",
+      "operationId": "op-1",
+      "deviceId": "dev-pg",
+      "ruleId": "ORDER_VIOLATION"
+    }
+  ]
+}

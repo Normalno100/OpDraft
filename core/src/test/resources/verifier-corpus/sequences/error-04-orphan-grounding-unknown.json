@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "error-04-orphan-grounding-unknown",
+  "description": "Операция ссылается на отсутствующее в модели заземление",
+  "operations": [
+    {"id": "op-1", "type": "GROUND", "targetDeviceId": "dev-sw", "groundingId": "gr-missing", "controlPlace": "LOCAL"}
+  ],
+  "expectedIssues": [
+    {
+      "type": "ORPHAN_GROUNDING",
+      "operationId": "op-1",
+      "deviceId": "dev-sw",
+      "ruleId": "ORPHAN_GROUNDING"
+    }
+  ]
+}

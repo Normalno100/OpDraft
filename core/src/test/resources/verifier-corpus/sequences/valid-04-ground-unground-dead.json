@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "valid-04-ground-unground-dead",
+  "description": "Проверка отсутствия напряжения, наложение и снятие заземления на обесточенном разъединителе",
+  "operations": [
+    {"id": "op-1", "type": "CHECK_ABSENT_VOLTAGE", "targetDeviceId": "dev-sw", "controlPlace": "LOCAL"},
+    {"id": "op-2", "type": "GROUND", "targetDeviceId": "dev-sw", "groundingId": "gr-sw", "controlPlace": "LOCAL"},
+    {"id": "op-3", "type": "CHECK_POSITION", "targetDeviceId": "dev-sw", "controlPlace": "LOCAL"},
+    {"id": "op-4", "type": "UNGROUND", "targetDeviceId": "dev-sw", "groundingId": "gr-sw", "controlPlace": "LOCAL"}
+  ],
+  "expectedIssues": []
+}

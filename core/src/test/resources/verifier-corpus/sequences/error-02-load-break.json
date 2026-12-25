@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "error-02-load-break",
+  "description": "Отключение разъединителя под нагрузкой",
+  "operations": [
+    {"id": "op-1", "type": "DISCONNECT", "targetDeviceId": "dev-ds", "controlPlace": "REMOTE"}
+  ],
+  "expectedIssues": [
+    {
+      "type": "LOAD_BREAK",
+      "operationId": "op-1",
+      "deviceId": "dev-ds",
+      "ruleId": "LOAD_BREAK"
+    },
+    {
+      "type": "BLOCKING_RULE_VIOLATION",
+      "operationId": "op-1",
+      "deviceId": "dev-ds",
+      "ruleId": "PILOT-BR-002"
+    }
+  ]
+}

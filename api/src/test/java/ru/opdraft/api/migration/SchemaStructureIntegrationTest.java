@@ -37,7 +37,7 @@ class SchemaStructureIntegrationTest {
     private JdbcTemplate jdbc;
 
     private static final List<String> REFERENCE_TABLES = List.of(
-            "substations", "bays", "devices", "device_aliases", "groundings");
+            "substations", "bays", "devices", "device_aliases", "groundings", "blocking_rules");
 
     private static final List<String> AUDIT_COLUMNS = List.of(
             "created_by", "created_at", "updated_at", "deleted_at");
@@ -107,6 +107,8 @@ class SchemaStructureIntegrationTest {
         assertIndex("idx_device_aliases_normalized_alias", "device_aliases", "normalized_alias");
         assertIndex("idx_groundings_device_id", "groundings", "device_id");
         assertIndex("idx_groundings_name", "groundings", "name");
+        assertIndex("uq_blocking_rules_code", "blocking_rules", "code");
+        assertIndex("idx_blocking_rules_enabled", "blocking_rules", "enabled");
     }
 
     @Test
@@ -122,6 +124,13 @@ class SchemaStructureIntegrationTest {
                         "WHERE conrelid = 'groundings'::regclass AND contype = 'c'",
                 String.class);
         assertThat(groundingConstraint).contains("BUILT_IN", "PORTABLE");
+
+        String severityConstraint = jdbc.queryForObject(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint " +
+                        "WHERE conrelid = 'blocking_rules'::regclass AND contype = 'c' " +
+                        "AND pg_get_constraintdef(oid) LIKE '%severity%'",
+                String.class);
+        assertThat(severityConstraint).contains("ERROR", "WARNING");
     }
 
     private Map<String, Map<String, Object>> columnsOf(String table) {

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "valid-05-portable-grounding",
+  "description": "Наложение и снятие переносного заземления после проверки отсутствия напряжения",
+  "operations": [
+    {"id": "op-1", "type": "CHECK_ABSENT_VOLTAGE", "targetDeviceId": "dev-pg", "controlPlace": "LOCAL"},
+    {"id": "op-2", "type": "GROUND", "targetDeviceId": "dev-pg", "groundingId": "gr-pg", "controlPlace": "LOCAL"},
+    {"id": "op-3", "type": "UNGROUND", "targetDeviceId": "dev-pg", "groundingId": "gr-pg", "controlPlace": "LOCAL"}
+  ],
+  "expectedIssues": []
+}

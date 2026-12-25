@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "error-06-order-control-place",
+  "description": "Операция указана с недоступным для аппарата местом управления",
+  "operations": [
+    {"id": "op-1", "type": "CHECK_POSITION", "targetDeviceId": "dev-gs", "controlPlace": "REMOTE"}
+  ],
+  "expectedIssues": [
+    {
+      "type": "ORDER_VIOLATION",
+      "operationId": "op-1",
+      "deviceId": "dev-gs",
+      "ruleId": "ORDER_VIOLATION"
+    }
+  ]
+}

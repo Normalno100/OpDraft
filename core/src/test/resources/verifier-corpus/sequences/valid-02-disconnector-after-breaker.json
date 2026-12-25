@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "valid-02-disconnector-after-breaker",
+  "description": "Отключение разъединителя после снятия напряжения выключателем и обратный порядок включения",
+  "operations": [
+    {"id": "op-1", "type": "DISCONNECT", "targetDeviceId": "dev-br", "controlPlace": "REMOTE"},
+    {"id": "op-2", "type": "DISCONNECT", "targetDeviceId": "dev-ds", "controlPlace": "REMOTE"},
+    {"id": "op-3", "type": "CONNECT", "targetDeviceId": "dev-ds", "controlPlace": "REMOTE"},
+    {"id": "op-4", "type": "CONNECT", "targetDeviceId": "dev-br", "controlPlace": "REMOTE"}
+  ],
+  "expectedIssues": []
+}

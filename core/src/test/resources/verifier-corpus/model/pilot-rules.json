@@ -1,0 +1,98 @@
+[
+  {
+    "code": "PILOT-BR-001",
+    "description": "Включение заземляющего ножа (ЗН) под напряжением запрещено",
+    "severity": "ERROR",
+    "normativeRef": "ПОТЭЭ, приказ Минтруда России № 903н, п. 6.2 — заземление токоведущих частей под напряжением запрещено",
+    "predicate": {
+      "schemaVersion": 1,
+      "mode": "FORBID",
+      "operationTypes": ["CONNECT"],
+      "condition": {
+        "all": [
+          {"fact": "target.type", "equals": "GROUNDING_SWITCH"},
+          {"fact": "target.energized", "equals": true}
+        ]
+      }
+    }
+  },
+  {
+    "code": "PILOT-BR-002",
+    "description": "Отключение разъединителя под нагрузкой запрещено",
+    "severity": "ERROR",
+    "normativeRef": "ПТЭЭП, приказ Минэнерго России № 811, п. 2.2.6 — разъединители не предназначены для отключения тока нагрузки",
+    "predicate": {
+      "schemaVersion": 1,
+      "mode": "FORBID",
+      "operationTypes": ["DISCONNECT"],
+      "condition": {
+        "all": [
+          {"fact": "target.type", "equals": "DISCONNECTOR"},
+          {"fact": "target.energized", "equals": true}
+        ]
+      }
+    }
+  },
+  {
+    "code": "PILOT-BR-003",
+    "description": "Включение аппарата с наложенным заземлением запрещено",
+    "severity": "ERROR",
+    "normativeRef": "ПОТЭЭ, приказ Минтруда России № 903н, п. 6.1 — установленный порядок выполнения переключений",
+    "predicate": {
+      "schemaVersion": 1,
+      "mode": "FORBID",
+      "operationTypes": ["CONNECT"],
+      "condition": {
+        "fact": "target.hasAppliedGrounding",
+        "equals": true
+      }
+    }
+  },
+  {
+    "code": "PILOT-BR-004",
+    "description": "Снятие заземления с аппарата под напряжением запрещено",
+    "severity": "ERROR",
+    "normativeRef": "ПОТЭЭ, приказ Минтруда России № 903н, п. 6.2 — операции с заземлением под напряжением запрещены",
+    "predicate": {
+      "schemaVersion": 1,
+      "mode": "FORBID",
+      "operationTypes": ["UNGROUND"],
+      "condition": {
+        "fact": "target.energized",
+        "equals": true
+      }
+    }
+  },
+  {
+    "code": "PILOT-BR-005",
+    "description": "Коммутация аппарата с неопределённым положением (UNKNOWN) запрещена",
+    "severity": "ERROR",
+    "normativeRef": "Регламент верификации OpDraft, §3 — положение аппарата должно быть определено до коммутации",
+    "predicate": {
+      "schemaVersion": 1,
+      "mode": "FORBID",
+      "operationTypes": ["CONNECT", "DISCONNECT"],
+      "condition": {
+        "fact": "target.state",
+        "equals": "UNKNOWN"
+      }
+    }
+  },
+  {
+    "code": "PILOT-PR-001",
+    "description": "Перед наложением заземления необходимо проверить отсутствие напряжения на том же аппарате",
+    "severity": "ERROR",
+    "normativeRef": "ПОТЭЭ, приказ Минтруда России № 903н, п. 6.2 — перед наложением заземления проверяется отсутствие напряжения",
+    "predicate": {
+      "schemaVersion": 1,
+      "mode": "REQUIRE",
+      "operationTypes": ["GROUND"],
+      "condition": {
+        "fact": "priorOperationExists",
+        "operationTypes": ["CHECK_ABSENT_VOLTAGE"],
+        "sameTarget": true,
+        "equals": true
+      }
+    }
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "valid-10-checks-unknown-state-device",
+  "description": "Проверки аппарата с неизвестным положением без коммутации и переключение исправного ввода",
+  "operations": [
+    {"id": "op-1", "type": "CHECK_POSITION", "targetDeviceId": "dev-unk", "controlPlace": "LOCAL"},
+    {"id": "op-2", "type": "NOTIFY_DISPATCHER", "targetDeviceId": "dev-unk", "controlPlace": "LOCAL"},
+    {"id": "op-3", "type": "DISCONNECT", "targetDeviceId": "dev-br", "controlPlace": "REMOTE"},
+    {"id": "op-4", "type": "CONNECT", "targetDeviceId": "dev-br", "controlPlace": "REMOTE"}
+  ],
+  "expectedIssues": []
+}

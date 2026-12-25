@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "valid-08-dead-disconnector-after-breaker",
+  "description": "Отключение и повторное включение обесточенного разъединителя после снятия напряжения выключателем",
+  "operations": [
+    {"id": "op-1", "type": "DISCONNECT", "targetDeviceId": "dev-br", "controlPlace": "REMOTE"},
+    {"id": "op-2", "type": "DISCONNECT", "targetDeviceId": "dev-ds", "controlPlace": "REMOTE"},
+    {"id": "op-3", "type": "CONNECT", "targetDeviceId": "dev-ds", "controlPlace": "REMOTE"}
+  ],
+  "expectedIssues": []
+}

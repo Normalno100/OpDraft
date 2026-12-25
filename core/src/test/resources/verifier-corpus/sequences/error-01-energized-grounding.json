@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "error-01-energized-grounding",
+  "description": "Наложение заземления на аппарат под напряжением",
+  "operations": [
+    {"id": "op-1", "type": "CHECK_ABSENT_VOLTAGE", "targetDeviceId": "dev-br", "controlPlace": "LOCAL"},
+    {"id": "op-2", "type": "GROUND", "targetDeviceId": "dev-br", "groundingId": "gr-br", "controlPlace": "LOCAL"}
+  ],
+  "expectedIssues": [
+    {
+      "type": "ENERGIZED_GROUNDING",
+      "operationId": "op-2",
+      "deviceId": "dev-br",
+      "ruleId": "ENERGIZED_GROUNDING"
+    }
+  ]
+}
