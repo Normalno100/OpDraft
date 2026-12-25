@@ -1,19 +1,14 @@
 package ru.opdraft.core.verifier;
 
-import ru.opdraft.core.model.Conductor;
 import ru.opdraft.core.model.Device;
 import ru.opdraft.core.model.DeviceState;
 import ru.opdraft.core.model.DeviceType;
 import ru.opdraft.core.model.Grounding;
 import ru.opdraft.core.model.NetworkModel;
 import ru.opdraft.core.model.Operation;
-import ru.opdraft.core.model.OperationType;
-import ru.opdraft.core.model.TopologyEdge;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
-import java.util.TreeSet;
 
 /**
  * Детерминированный верификатор бланка переключений.
@@ -24,24 +19,42 @@ import java.util.TreeSet;
  */
 public final class SwitchingVerifier {
 
+    /** Проверка последовательности без декларативных правил блокировки. */
+    public VerificationReport verify(NetworkModel snapshot, List<Operation> sequence) {
+        return verify(snapshot, sequence, List.of());
+    }
+
     /**
-     * Проверяет последовательность операций относительно снимка модели сети.
+     * Проверяет последовательность операций относительно снимка модели сети
+     * с применением правил блокировки, загруженных из таблицы {@code blocking_rules}.
      *
      * <p>Механически неприменимые операции (неизвестный аппарат, чужое/неизвестное
-     * заземление) не изменяют модели-копии. Операции, нарушающие доменные правила
-     * (заземление под напряжением, разрыв нагрузки разъединителем и т. п.),
-     * фиксируются замечанием и применяются к копии, чтобы последующие шаги
-     * проверялись относительно фактически запланированного состояния.
+     * заземление, недоступное место управления) не изменяют модели-копии и не
+     * проверяются декларативными правилами. Операции, нарушающие доменные правила
+     * или правила блокировки, фиксируются замечанием и применяются к копии, чтобы
+     * последующие шаги проверялись относительно запланированного состояния.
      */
-    public VerificationReport verify(NetworkModel snapshot, List<Operation> sequence) {
+    public VerificationReport verify(NetworkModel snapshot, List<Operation> sequence,
+                                     List<BlockingRule> rules) {
         if (snapshot == null) {
             throw new IllegalArgumentException("snapshot не может быть null");
         }
         if (sequence == null) {
             throw new IllegalArgumentException("sequence не может быть null");
         }
+        if (rules == null) {
+            throw new IllegalArgumentException("rules не может быть null");
+        }
+        List<BlockingRule> effectiveRules = new ArrayList<>(rules.size());
+        for (BlockingRule rule : rules) {
+            if (rule == null) {
+                throw new IllegalArgumentException("rules не может содержать null");
+            }
+            effectiveRules.add(rule);
+        }
 
         List<VerificationIssue> issues = new ArrayList<>();
+        List<Operation> priorApplied = new ArrayList<>();
         NetworkModel current = snapshot;
 
         for (Operation operation : sequence) {
@@ -69,20 +82,27 @@ public final class SwitchingVerifier {
                 continue;
             }
 
-            switch (operation.type()) {
-                case CONNECT -> current = applyConnect(current, target, operation, issues);
-                case DISCONNECT -> current = applyDisconnect(current, target, operation, issues);
-                case GROUND -> current = applyGround(current, target, operation, issues);
-                case UNGROUND -> current = applyUnground(current, target, operation, issues);
-                case CHECK_ABSENT_VOLTAGE, CHECK_LOCKOUT, HANG_SIGN, NOTIFY_DISPATCHER, CHECK_POSITION ->
-                        current = current.apply(operation);
+            NetworkModel next = switch (operation.type()) {
+                case CONNECT -> applyConnect(current, target, operation, effectiveRules, priorApplied, issues);
+                case DISCONNECT -> applyDisconnect(current, target, operation, effectiveRules, priorApplied, issues);
+                case GROUND -> applyGround(current, target, operation, effectiveRules, priorApplied, issues);
+                case UNGROUND -> applyUnground(current, target, operation, effectiveRules, priorApplied, issues);
+                case CHECK_ABSENT_VOLTAGE, CHECK_LOCKOUT, HANG_SIGN, NOTIFY_DISPATCHER, CHECK_POSITION -> {
+                    BlockingRuleEngine.evaluate(effectiveRules, current, target, operation, priorApplied, issues);
+                    yield current.apply(operation);
+                }
+            };
+            if (next != current) {
+                priorApplied.add(operation);
             }
+            current = next;
         }
         return new VerificationReport(issues);
     }
 
-    private NetworkModel applyConnect(NetworkModel current, Device target,
-                                      Operation operation, List<VerificationIssue> issues) {
+    private NetworkModel applyConnect(NetworkModel current, Device target, Operation operation,
+                                      List<BlockingRule> rules, List<Operation> priorApplied,
+                                      List<VerificationIssue> issues) {
         if (!target.type().isSwitching()) {
             issues.add(orderViolation(operation, target,
                     "Аппарат '" + target.name() + "' типа " + target.type()
@@ -94,15 +114,17 @@ public final class SwitchingVerifier {
                     "Аппарат '" + target.name() + "' уже включён"));
             return current;
         }
-        if (hasAppliedGrounding(current, target.id())) {
+        if (NetworkStateQueries.hasAppliedGrounding(current, target.id())) {
             issues.add(orderViolation(operation, target,
                     "Включение аппарата '" + target.name() + "' с наложенным заземлением запрещено"));
         }
+        BlockingRuleEngine.evaluate(rules, current, target, operation, priorApplied, issues);
         return current.apply(operation);
     }
 
-    private NetworkModel applyDisconnect(NetworkModel current, Device target,
-                                         Operation operation, List<VerificationIssue> issues) {
+    private NetworkModel applyDisconnect(NetworkModel current, Device target, Operation operation,
+                                         List<BlockingRule> rules, List<Operation> priorApplied,
+                                         List<VerificationIssue> issues) {
         if (!target.type().isSwitching()) {
             issues.add(orderViolation(operation, target,
                     "Аппарат '" + target.name() + "' типа " + target.type()
@@ -114,7 +136,8 @@ public final class SwitchingVerifier {
                     "Аппарат '" + target.name() + "' уже отключён"));
             return current;
         }
-        if (target.type() != DeviceType.BREAKER && isDeviceEnergized(current, target.id())) {
+        if (target.type() != DeviceType.BREAKER
+                && NetworkStateQueries.isDeviceEnergized(current, target.id())) {
             issues.add(issue(
                     VerificationIssueType.LOAD_BREAK,
                     operation,
@@ -122,11 +145,13 @@ public final class SwitchingVerifier {
                     "Отключение аппарата '" + target.name() + "' типа " + target.type()
                             + " под нагрузкой: разъединяющий аппарат не предназначен для разрыва тока нагрузки"));
         }
+        BlockingRuleEngine.evaluate(rules, current, target, operation, priorApplied, issues);
         return current.apply(operation);
     }
 
-    private NetworkModel applyGround(NetworkModel current, Device target,
-                                     Operation operation, List<VerificationIssue> issues) {
+    private NetworkModel applyGround(NetworkModel current, Device target, Operation operation,
+                                     List<BlockingRule> rules, List<Operation> priorApplied,
+                                     List<VerificationIssue> issues) {
         Grounding grounding = current.groundingById(operation.groundingId()).orElse(null);
         if (grounding == null) {
             addOrphanGrounding(operation, target, issues,
@@ -144,7 +169,7 @@ public final class SwitchingVerifier {
                     "Заземление '" + grounding.name() + "' уже наложено"));
             return current;
         }
-        if (isDeviceEnergized(current, target.id())) {
+        if (NetworkStateQueries.isDeviceEnergized(current, target.id())) {
             issues.add(issue(
                     VerificationIssueType.ENERGIZED_GROUNDING,
                     operation,
@@ -152,11 +177,13 @@ public final class SwitchingVerifier {
                     "Наложение заземления '" + grounding.name() + "' на аппарат '"
                             + target.name() + "' под напряжением"));
         }
+        BlockingRuleEngine.evaluate(rules, current, target, operation, priorApplied, issues);
         return current.apply(operation);
     }
 
-    private NetworkModel applyUnground(NetworkModel current, Device target,
-                                       Operation operation, List<VerificationIssue> issues) {
+    private NetworkModel applyUnground(NetworkModel current, Device target, Operation operation,
+                                       List<BlockingRule> rules, List<Operation> priorApplied,
+                                       List<VerificationIssue> issues) {
         Grounding grounding = current.groundingById(operation.groundingId()).orElse(null);
         if (grounding == null) {
             addOrphanGrounding(operation, target, issues,
@@ -174,42 +201,13 @@ public final class SwitchingVerifier {
                     "Снятие незаложенного заземления '" + grounding.name() + "'"));
             return current;
         }
-        if (isDeviceEnergized(current, target.id())) {
+        if (NetworkStateQueries.isDeviceEnergized(current, target.id())) {
             issues.add(orderViolation(operation, target,
                     "Снятие заземления '" + grounding.name() + "' с аппарата '"
                             + target.name() + "' под напряжением"));
         }
+        BlockingRuleEngine.evaluate(rules, current, target, operation, priorApplied, issues);
         return current.apply(operation);
-    }
-
-    private static boolean hasAppliedGrounding(NetworkModel model, String deviceId) {
-        return model.groundingsOfDevice(deviceId).stream().anyMatch(Grounding::applied);
-    }
-
-    /**
-     * Аппарат считается находящимся под напряжением, если хотя бы один связанный
-     * с ним проводник достижим от активного источника питания через замкнутые
-     * последовательные аппараты.
-     */
-    private static boolean isDeviceEnergized(NetworkModel model, String deviceId) {
-        Set<String> conductorIds = new TreeSet<>();
-        for (Conductor conductor : model.conductors()) {
-            if (conductor.nodeIds().contains(deviceId)) {
-                conductorIds.add(conductor.id());
-            }
-        }
-        for (TopologyEdge edge : model.topologyEdges()) {
-            if (edge.deviceId().equals(deviceId)) {
-                conductorIds.add(edge.fromConductorId());
-                conductorIds.add(edge.toConductorId());
-            }
-        }
-        for (String conductorId : conductorIds) {
-            if (model.isEnergized(conductorId)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void addOrphanGrounding(Operation operation, Device target,
@@ -253,6 +251,8 @@ public final class SwitchingVerifier {
                     "Регламент верификации OpDraft, §3 — заземление должно принадлежать целевому аппарату";
             case ORDER_VIOLATION ->
                     "ПОТЭЭ, приказ Минтруда России № 903н, п. 6.1 — установленный порядок выполнения переключений";
+            case BLOCKING_RULE_VIOLATION, MISSED_PREREQUISITE ->
+                    "Нормативная ссылка задаётся правилом в таблице blocking_rules";
         };
     }
 }

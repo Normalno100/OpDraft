@@ -10,7 +10,8 @@ public record VerificationIssue(
         String deviceId,
         String message,
         String ruleId,
-        String normativeRef) {
+        String normativeRef,
+        RuleSeverity severity) {
 
     public VerificationIssue {
         if (type == null) {
@@ -21,6 +22,19 @@ public record VerificationIssue(
         message = requireNonBlank(message, "message");
         ruleId = requireNonBlank(ruleId, "ruleId");
         normativeRef = requireNonBlank(normativeRef, "normativeRef");
+        if (severity == null) {
+            throw new IllegalArgumentException("severity не может быть null");
+        }
+    }
+
+    /** Конструктор встроенных замечаний верификатора (важность ERROR). */
+    public VerificationIssue(VerificationIssueType type,
+                             String operationId,
+                             String deviceId,
+                             String message,
+                             String ruleId,
+                             String normativeRef) {
+        this(type, operationId, deviceId, message, ruleId, normativeRef, RuleSeverity.ERROR);
     }
 
     private static String requireNonBlank(String value, String field) {
