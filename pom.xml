@@ -26,6 +26,9 @@
 
     <spring-boot.version>3.3.5</spring-boot.version>
     <testcontainers.version>2.0.5</testcontainers.version>
+    <testcontainers-keycloak.version>4.4.1</testcontainers-keycloak.version>
+    <!-- commons-compress 1.28.0 (Testcontainers 2.0.5) требует commons-lang3 >= 3.18.0 -->
+    <commons-lang3.version>3.18.0</commons-lang3.version>
     <flyway.version>10.17.3</flyway.version>
     <junit-jupiter.version>5.10.2</junit-jupiter.version>
     <assertj.version>3.26.3</assertj.version>
@@ -67,6 +70,19 @@
         <groupId>ru.opdraft</groupId>
         <artifactId>opdraft-integration</artifactId>
         <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>com.github.dasniko</groupId>
+        <artifactId>testcontainers-keycloak</artifactId>
+        <version>${testcontainers-keycloak.version}</version>
+        <scope>test</scope>
+      </dependency>
+
+      <dependency>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-lang3</artifactId>
+        <version>${commons-lang3.version}</version>
       </dependency>
 
       <dependency>

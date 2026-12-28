@@ -26,7 +26,7 @@ paths:
         заземления и рёбра графа проводимостей. Доступ — роль `OPERATOR` и выше
         (`OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`).
       security:
-        - opdraftRoles: [OPERATOR, DISPATCHER, ENGINEER, ADMIN]
+        - bearerAuth: []
       parameters:
         - name: substationId
           in: path
@@ -80,7 +80,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "403":
-          description: Недостаточно прав (роль ниже `OPERATOR` или неизвестная роль).
+          description: >
+            Недостаточно прав: realm-роль Keycloak не входит в
+            `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
           content:
             application/problem+json:
               schema:
@@ -93,13 +95,16 @@ paths:
                 $ref: "#/components/schemas/Problem"
 components:
   securitySchemes:
-    opdraftRoles:
-      type: apiKey
-      in: header
-      name: X-Opdraft-Roles
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
       description: >
-        Заглушка аутентификации в dev/тестовом контуре (вместе с
-        `X-Opdraft-User`); после подключения Keycloak заменяется на OAuth2 JWT.
+        Access token OIDC-провайдера Keycloak (realm `opdraft`).
+        Realm-роли `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN` передаются
+        в claim `realm_access.roles` и маппятся в Spring Security authorities
+        `ROLE_OPERATOR`, `ROLE_DISPATCHER`, `ROLE_ENGINEER`, `ROLE_ADMIN`.
+        Заголовок: `Authorization: Bearer <access_token>`.
   schemas:
     NetworkView:
       type: object

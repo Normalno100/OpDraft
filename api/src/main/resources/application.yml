@@ -1,4 +1,12 @@
 spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # OIDC-провайдер — Keycloak, realm opdraft. jwk-set-uri задан явно,
+          # чтобы приложение не обращалось к Keycloak при старте (деградация без ИИ/SSO не ломает запуск core/api).
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8085/realms/opdraft}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8085/realms/opdraft/protocol/openid-connect/certs}
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/opdraft}
     username: ${DB_USER:opdraft}

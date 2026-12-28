@@ -8,6 +8,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import ru.opdraft.api.config.SecurityConfig;
 import ru.opdraft.api.dto.NetworkViewDto;
@@ -17,6 +18,7 @@ import ru.opdraft.api.service.NetworkViewService;
 import java.util.List;
 
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -41,8 +43,7 @@ class NetworkControllerTest {
         when(service.get("1")).thenReturn(VIEW);
 
         mockMvc.perform(get("/network/1")
-                        .header("X-Opdraft-User", "test-user")
-                        .header("X-Opdraft-Roles", role))
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_" + role))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.substationId").value("ps:ПС-10 «Пилотная»"))
                 .andExpect(jsonPath("$.substationName").value("ПС-10 «Пилотная»"))
@@ -56,8 +57,7 @@ class NetworkControllerTest {
     @Test
     void unknownRoleIsForbidden() throws Exception {
         mockMvc.perform(get("/network/1")
-                        .header("X-Opdraft-User", "guest")
-                        .header("X-Opdraft-Roles", "GUEST"))
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_GUEST"))))
                 .andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(403))
@@ -78,8 +78,7 @@ class NetworkControllerTest {
         when(service.get("999")).thenThrow(new ResourceNotFoundException("Substation", 999L));
 
         mockMvc.perform(get("/network/999")
-                        .header("X-Opdraft-User", "test-user")
-                        .header("X-Opdraft-Roles", "OPERATOR"))
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_OPERATOR"))))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(404))
