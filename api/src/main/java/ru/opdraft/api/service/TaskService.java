@@ -11,8 +11,6 @@ import ru.opdraft.api.repository.SubstationRepository;
 import ru.opdraft.api.repository.TaskRepository;
 import ru.opdraft.api.security.CurrentActor;
 
-import java.util.Map;
-
 /** Создание задач на переключение и запуск генерации черновика бланка. */
 @Service
 @Transactional(readOnly = true)
@@ -21,16 +19,16 @@ public class TaskService {
     private final TaskRepository taskRepository;
     private final SubstationRepository substationRepository;
     private final BlankService blankService;
-    private final AuditService auditService;
+    private final AuditPublisher auditPublisher;
 
     public TaskService(TaskRepository taskRepository,
                        SubstationRepository substationRepository,
                        BlankService blankService,
-                       AuditService auditService) {
+                       AuditPublisher auditPublisher) {
         this.taskRepository = taskRepository;
         this.substationRepository = substationRepository;
         this.blankService = blankService;
-        this.auditService = auditService;
+        this.auditPublisher = auditPublisher;
     }
 
     @Transactional
@@ -41,17 +39,19 @@ public class TaskService {
         TaskEntity task = new TaskEntity(request.substationId(), request.text());
         task.setCreatedBy(CurrentActor.name());
         TaskEntity saved = taskRepository.save(task);
-        auditService.record("TASK_CREATED", "TASK", saved.getId(), CurrentActor.name(),
-                Map.of("substationId", request.substationId()));
-        return toDto(saved);
+        TaskDto after = toDto(saved);
+        auditPublisher.publish("TASK_CREATED", "TASK", saved.getId(), null, after);
+        return after;
     }
 
     @Transactional
     public BlankDto createDraft(Long taskId) {
         TaskEntity task = load(taskId);
+        TaskDto before = toDto(task);
         BlankDto draft = blankService.createDraftForTask(task.getId(), task.getSubstationId());
         task.setBlankId(draft.id());
-        taskRepository.save(task);
+        TaskEntity saved = taskRepository.save(task);
+        auditPublisher.publish("TASK_DRAFT_CREATED", "TASK", saved.getId(), before, toDto(saved));
         return draft;
     }
 

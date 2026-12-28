@@ -22,12 +22,15 @@ import org.springframework.web.util.UriComponentsBuilder;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import ru.opdraft.api.entity.AuditEvent;
+import ru.opdraft.api.repository.AuditEventRepository;
 import ru.opdraft.api.repository.SubstationRepository;
 import ru.opdraft.api.security.TestJwtConfiguration;
 import ru.opdraft.api.security.TestJwtSupport;
 import ru.opdraft.api.seed.SubstationSeedLoader;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -66,6 +69,8 @@ class BlankLifecycleIntegrationTest {
     private ResourceLoader resourceLoader;
     @Autowired
     private SubstationRepository substationRepository;
+    @Autowired
+    private AuditEventRepository auditEventRepository;
 
     private Long pilotSubstationId;
 
@@ -190,6 +195,71 @@ class BlankLifecycleIntegrationTest {
         JsonNode after = body(exchange(HttpMethod.GET,
                 URI.create("/blanks/" + blankId), "operator", null), HttpStatus.OK);
         assertThat(after.get("status").asText()).isEqualTo("NEEDS_CORRECTION");
+    }
+
+    @Test
+    void blankMutationsLeaveAuditRecordsWithBeforeAndAfter() throws Exception {
+        JsonNode task = body(exchange(HttpMethod.POST, URI.create("/tasks"), "operator", """
+                {"substationId": %d, "text": "Аудит мутаций бланка"}
+                """.formatted(pilotSubstationId)), HttpStatus.CREATED);
+        JsonNode draft = body(exchange(HttpMethod.POST,
+                URI.create("/tasks/" + task.get("id").asLong() + "/draft"), "operator", null),
+                HttpStatus.CREATED);
+        long blankId = draft.get("id").asLong();
+
+        exchange(HttpMethod.PUT, URI.create("/blanks/" + blankId + "/operations"), "operator", """
+                {
+                  "operations": [
+                    {
+                      "id": "audit-op-1",
+                      "type": "NOTIFY_DISPATCHER",
+                      "targetDeviceId": "dev:Ввод 1",
+                      "source": "HUMAN"
+                    }
+                  ]
+                }
+                """);
+        exchange(HttpMethod.POST, URI.create("/blanks/" + blankId + "/verify"), "operator", null);
+        exchange(HttpMethod.POST, URI.create("/blanks/" + blankId + "/submit"), "operator", "{}");
+        exchange(HttpMethod.POST, URI.create("/blanks/" + blankId + "/approve"), "dispatcher",
+                "{\"signature\":\"test-signature\"}");
+        exchange(HttpMethod.PATCH, URI.create("/blanks/" + blankId + "/execution"), "operator",
+                "{\"operationId\":\"audit-op-1\",\"executed\":true}");
+
+        List<AuditEvent> events = auditEventRepository
+                .findByEntityTypeAndEntityIdOrderByTimestampAsc("BLANK", blankId);
+        assertThat(events).extracting(AuditEvent::getAction)
+                .contains("BLANK_CREATED",
+                        "BLANK_OPERATIONS_SAVED",
+                        "BLANK_VERIFIED",
+                        "BLANK_SUBMITTED",
+                        "BLANK_APPROVED",
+                        "BLANK_EXECUTION_UPDATED",
+                        "BLANK_STATUS_CHANGED");
+        assertThat(events).allSatisfy(event -> {
+            assertThat(event.getActor()).isNotBlank();
+            assertThat(event.getTimestamp()).isNotNull();
+            assertThat(event.getAfterJson()).isNotNull();
+            if (!"BLANK_CREATED".equals(event.getAction())) {
+                assertThat(event.getBeforeJson()).isNotNull();
+            }
+        });
+
+        AuditEvent created = events.stream()
+                .filter(event -> "BLANK_CREATED".equals(event.getAction()))
+                .findFirst().orElseThrow();
+        assertThat(created.getActor()).isEqualTo("operator");
+        assertThat(created.getBeforeJson()).isNull();
+        assertThat(created.getAfterJson().path("status").asText()).isEqualTo("DRAFT");
+        assertThat(created.getAfterJson().path("id").asLong()).isEqualTo(blankId);
+
+        AuditEvent operationsSaved = events.stream()
+                .filter(event -> "BLANK_OPERATIONS_SAVED".equals(event.getAction()))
+                .findFirst().orElseThrow();
+        assertThat(operationsSaved.getBeforeJson().path("operations")).isEmpty();
+        assertThat(operationsSaved.getAfterJson().path("operations")).hasSize(1);
+        assertThat(operationsSaved.getAfterJson().path("operations").get(0).path("id").asText())
+                .isEqualTo("audit-op-1");
     }
 
     @Test

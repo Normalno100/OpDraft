@@ -59,7 +59,7 @@ public class BlankService {
     private final SubstationRepository substationRepository;
     private final NetworkModelService networkModelService;
     private final BlockingRuleLoader blockingRuleLoader;
-    private final AuditService auditService;
+    private final AuditPublisher auditPublisher;
     private final ObjectMapper objectMapper;
     private final SwitchingVerifier verifier = new SwitchingVerifier();
 
@@ -68,14 +68,14 @@ public class BlankService {
                         SubstationRepository substationRepository,
                         NetworkModelService networkModelService,
                         BlockingRuleLoader blockingRuleLoader,
-                        AuditService auditService,
+                        AuditPublisher auditPublisher,
                         ObjectMapper objectMapper) {
         this.blankRepository = blankRepository;
         this.operationRepository = operationRepository;
         this.substationRepository = substationRepository;
         this.networkModelService = networkModelService;
         this.blockingRuleLoader = blockingRuleLoader;
-        this.auditService = auditService;
+        this.auditPublisher = auditPublisher;
         this.objectMapper = objectMapper;
     }
 
@@ -89,9 +89,9 @@ public class BlankService {
         BlankEntity blank = new BlankEntity(taskId, substationId, BlankStatus.DRAFT.name());
         blank.setCreatedBy(CurrentActor.name());
         BlankEntity saved = blankRepository.save(blank);
-        auditService.record("BLANK_CREATED", "BLANK", saved.getId(), CurrentActor.name(),
-                Map.of("taskId", taskId, "status", saved.getStatus()));
-        return toDto(saved);
+        BlankDto after = toDto(saved);
+        auditPublisher.publish("BLANK_CREATED", "BLANK", saved.getId(), null, after);
+        return after;
     }
 
     public BlankDto get(Long id) {
@@ -108,6 +108,7 @@ public class BlankService {
         BlankEntity blank = load(id);
         requireStatusIn(blank, "BLANK_NOT_EDITABLE",
                 BlankStatus.DRAFT, BlankStatus.NEEDS_CORRECTION, BlankStatus.UNDER_VERIFICATION);
+        BlankDto before = toDto(blank);
 
         List<BlankOperationRequest> incoming = request.operations();
         Set<String> seen = new HashSet<>();
@@ -130,7 +131,6 @@ public class BlankService {
         }
         operationRepository.flush();
 
-        List<BlankOperationEntity> created = new ArrayList<>(incoming.size());
         int sequence = 0;
         for (BlankOperationRequest op : incoming) {
             BlankOperationEntity entity = new BlankOperationEntity(
@@ -144,21 +144,22 @@ public class BlankService {
                     op.source().name(),
                     op.note());
             entity.setCreatedBy(CurrentActor.name());
-            created.add(operationRepository.save(entity));
+            operationRepository.save(entity);
         }
 
         blank.setVerificationReportJson(null);
         blank.setRequiresManualEdit(false);
         setStatus(blank, BlankStatus.DRAFT, "Операции бланка сохранены");
         blankRepository.save(blank);
-        auditService.record("BLANK_OPERATIONS_SAVED", "BLANK", id, CurrentActor.name(),
-                Map.of("operationCount", created.size()));
-        return toDto(blank);
+        BlankDto after = toDto(blank);
+        auditPublisher.publish("BLANK_OPERATIONS_SAVED", "BLANK", id, before, after);
+        return after;
     }
 
     @Transactional(noRollbackFor = DomainException.class)
     public VerificationReportDto verify(Long id) {
         BlankEntity blank = load(id);
+        BlankDto before = toDto(blank);
         List<BlankOperationEntity> operations = operationRepository.findByBlankIdOrderBySequenceNoAsc(id);
         VerificationOutcome outcome = runVerification(blank, operations);
 
@@ -168,6 +169,7 @@ public class BlankService {
         setStatus(blank, newStatus, "Верификация выполнена");
         blank.setVerificationReportJson(outcome.json());
         blankRepository.save(blank);
+        auditPublisher.publish("BLANK_VERIFIED", "BLANK", id, before, toDto(blank));
         return outcome.report();
     }
 
@@ -176,6 +178,7 @@ public class BlankService {
         BlankEntity blank = load(id);
         requireStatusIn(blank, "INVALID_STATUS",
                 BlankStatus.DRAFT, BlankStatus.NEEDS_CORRECTION, BlankStatus.UNDER_VERIFICATION);
+        BlankDto before = toDto(blank);
 
         List<BlankOperationEntity> operations = operationRepository.findByBlankIdOrderBySequenceNoAsc(id);
         if (operations.isEmpty()) {
@@ -187,6 +190,7 @@ public class BlankService {
         if (!outcome.report().valid()) {
             setStatus(blank, BlankStatus.NEEDS_CORRECTION, "Верификация не пройдена при отправке");
             blankRepository.save(blank);
+            auditPublisher.publish("BLANK_SUBMIT_FAILED", "BLANK", id, before, toDto(blank));
             List<Map<String, Object>> errors = outcome.report().issues().stream()
                     .map(issue -> Map.<String, Object>of(
                             "field", issue.operationId(),
@@ -198,13 +202,16 @@ public class BlankService {
         setStatus(blank, BlankStatus.ON_APPROVAL,
                 request == null ? null : request.comment());
         blankRepository.save(blank);
-        return toDto(blank);
+        BlankDto after = toDto(blank);
+        auditPublisher.publish("BLANK_SUBMITTED", "BLANK", id, before, after);
+        return after;
     }
 
     @Transactional
     public BlankDto approve(Long id, ApproveBlankRequest request) {
         BlankEntity blank = load(id);
         requireStatusIn(blank, "INVALID_STATUS", BlankStatus.ON_APPROVAL);
+        BlankDto before = toDto(blank);
         blank.setSignature(request.signature());
         blank.setApprovedBy(CurrentActor.name());
         blank.setApprovedAt(Instant.now());
@@ -214,26 +221,32 @@ public class BlankService {
                         ? "Бланк утверждён с ЭП"
                         : request.comment());
         blankRepository.save(blank);
-        return toDto(blank);
+        BlankDto after = toDto(blank);
+        auditPublisher.publish("BLANK_APPROVED", "BLANK", id, before, after);
+        return after;
     }
 
     @Transactional
     public BlankDto reject(Long id, RejectBlankRequest request) {
         BlankEntity blank = load(id);
         requireStatusIn(blank, "INVALID_STATUS", BlankStatus.ON_APPROVAL);
+        BlankDto before = toDto(blank);
         blank.setRejectionReason(request.reason());
         blank.setSignature(null);
         blank.setApprovedBy(null);
         blank.setApprovedAt(null);
         setStatus(blank, BlankStatus.NEEDS_CORRECTION, request.reason());
         blankRepository.save(blank);
-        return toDto(blank);
+        BlankDto after = toDto(blank);
+        auditPublisher.publish("BLANK_REJECTED", "BLANK", id, before, after);
+        return after;
     }
 
     @Transactional
     public BlankDto updateExecution(Long id, ExecutionUpdateRequest request) {
         BlankEntity blank = load(id);
         requireStatusIn(blank, "INVALID_STATUS", BlankStatus.APPROVED, BlankStatus.IN_EXECUTION);
+        BlankDto before = toDto(blank);
 
         List<BlankOperationEntity> operations = operationRepository.findByBlankIdOrderBySequenceNoAsc(id);
         BlankOperationEntity target = operations.stream()
@@ -263,9 +276,9 @@ public class BlankService {
             setStatus(blank, BlankStatus.IN_EXECUTION, "Начато исполнение бланка");
         }
         blankRepository.save(blank);
-        auditService.record("BLANK_EXECUTION_UPDATED", "BLANK", id, actor,
-                Map.of("operationId", request.operationId(), "executed", request.executed()));
-        return toDto(blank);
+        BlankDto after = toDto(blank);
+        auditPublisher.publish("BLANK_EXECUTION_UPDATED", "BLANK", id, before, after);
+        return after;
     }
 
     private VerificationOutcome runVerification(BlankEntity blank, List<BlankOperationEntity> operations) {
@@ -355,13 +368,13 @@ public class BlankService {
             return;
         }
         blank.setStatus(newStatus.name());
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("from", oldStatus);
-        payload.put("to", newStatus.name());
+        Map<String, Object> before = Map.of("status", oldStatus);
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("status", newStatus.name());
         if (comment != null) {
-            payload.put("comment", comment);
+            after.put("comment", comment);
         }
-        auditService.record("BLANK_STATUS_CHANGED", "BLANK", blank.getId(), CurrentActor.name(), payload);
+        auditPublisher.publish("BLANK_STATUS_CHANGED", "BLANK", blank.getId(), before, after);
     }
 
     private BlankDto toDto(BlankEntity blank) {

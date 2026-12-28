@@ -1,36 +1,32 @@
 package ru.opdraft.api.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.opdraft.api.entity.AuditEventEntity;
+import ru.opdraft.api.audit.SiemExporter;
+import ru.opdraft.api.entity.AuditEvent;
 import ru.opdraft.api.repository.AuditEventRepository;
 
-import java.time.Instant;
-import java.util.Map;
-
-/** Запись событий в аудит-журнал (БД). */
+/**
+ * Слушатель событий аудита: сохраняет запись в БД и передаёт её
+ * в SIEM-экспортёр. Вызывается синхронно в транзакции мутации.
+ */
 @Service
-@Transactional
 public class AuditService {
 
     private final AuditEventRepository repository;
-    private final ObjectMapper objectMapper;
+    private final SiemExporter siemExporter;
 
-    public AuditService(AuditEventRepository repository, ObjectMapper objectMapper) {
+    public AuditService(AuditEventRepository repository, SiemExporter siemExporter) {
         this.repository = repository;
-        this.objectMapper = objectMapper;
+        this.siemExporter = siemExporter;
     }
 
-    public void record(String eventType, String entityType, Long entityId, String actor,
-                       Map<String, Object> payload) {
-        JsonNode payloadJson = payload == null || payload.isEmpty()
-                ? null
-                : objectMapper.valueToTree(payload);
-        AuditEventEntity event = new AuditEventEntity(
-                eventType, entityType, entityId, actor, payloadJson, Instant.now());
-        event.setCreatedBy(actor);
-        repository.save(event);
+    @EventListener
+    @Transactional
+    public void onAuditEvent(AuditEvent event) {
+        event.setCreatedBy(event.getActor());
+        AuditEvent saved = repository.save(event);
+        siemExporter.export(saved);
     }
 }
