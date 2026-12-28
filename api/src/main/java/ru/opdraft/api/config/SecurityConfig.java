@@ -3,6 +3,8 @@ package ru.opdraft.api.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -14,6 +16,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import ru.opdraft.api.security.CurrentActor;
 import ru.opdraft.api.security.KeycloakRealmRoleConverter;
 
 import java.io.IOException;
@@ -36,6 +39,8 @@ import java.util.Map;
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfig {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SecurityConfig.class);
 
     private static final String ACTUATOR_HEALTH = "/actuator/health";
     private static final String ACTUATOR_INFO = "/actuator/info";
@@ -127,6 +132,14 @@ public class SecurityConfig {
                                      String title,
                                      String detail,
                                      String code) throws IOException {
+        String user = CurrentActor.name();
+        if (status >= 500) {
+            LOG.error("HTTP {} {} -> {} code={} user={}",
+                    request.getMethod(), request.getRequestURI(), status, code, user);
+        } else {
+            LOG.warn("HTTP {} {} -> {} code={} user={}",
+                    request.getMethod(), request.getRequestURI(), status, code, user);
+        }
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());

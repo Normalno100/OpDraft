@@ -193,6 +193,29 @@ class BlankLifecycleIntegrationTest {
     }
 
     @Test
+    void approveInDraftReturnsStatusConflictProblem() throws Exception {
+        JsonNode task = body(exchange(HttpMethod.POST, URI.create("/tasks"), "operator", """
+                {"substationId": %d, "text": "Согласовать черновик"}
+                """.formatted(pilotSubstationId)), HttpStatus.CREATED);
+        JsonNode draft = body(exchange(HttpMethod.POST,
+                URI.create("/tasks/" + task.get("id").asLong() + "/draft"), "operator", null),
+                HttpStatus.CREATED);
+        long blankId = draft.get("id").asLong();
+
+        ResponseEntity<String> response = exchange(HttpMethod.POST,
+                URI.create("/blanks/" + blankId + "/approve"), "dispatcher", """
+                        {"signature": "test-signature"}
+                        """);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getHeaders().getContentType())
+                .matches(type -> type.isCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        JsonNode problem = objectMapper.readTree(response.getBody());
+        assertThat(problem.get("status").asInt()).isEqualTo(409);
+        assertThat(problem.get("code").asText()).isEqualTo("INVALID_STATUS");
+        assertThat(problem.get("detail").asText()).contains("DRAFT");
+    }
+
+    @Test
     void rbacAndConfigFlagsEnforced() throws Exception {
         ResponseEntity<String> unauthenticated = rest.exchange(
                 "/config", HttpMethod.GET, HttpEntity.EMPTY, String.class);
