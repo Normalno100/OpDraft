@@ -86,6 +86,20 @@ public class GlobalExceptionHandler {
                 "Нарушение целостности данных", "DATA_INTEGRITY_VIOLATION", request, null);
     }
 
+    @ExceptionHandler(DomainException.class)
+    public ResponseEntity<ProblemDetail> handleDomain(DomainException ex, HttpServletRequest request) {
+        return problem(ex.getStatus(), ex.getTitle(), ex.getMessage(), ex.getCode(), request,
+                ex.getErrors().isEmpty() ? null : ex.getErrors());
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ProblemDetail> handleIllegalArgument(IllegalArgumentException ex,
+                                                               HttpServletRequest request) {
+        return problem(HttpStatus.BAD_REQUEST, "Bad request",
+                ex.getMessage() == null ? "Некорректный запрос" : ex.getMessage(),
+                "INVALID_REQUEST", request, null);
+    }
+
     private static ResponseEntity<ProblemDetail> problem(HttpStatus status,
                                                          String title,
                                                          String detail,

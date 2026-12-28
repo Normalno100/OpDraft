@@ -1,0 +1,255 @@
+package ru.opdraft.api.controller;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ResourceLoader;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import ru.opdraft.api.repository.SubstationRepository;
+import ru.opdraft.api.security.TestJwtConfiguration;
+import ru.opdraft.api.security.TestJwtSupport;
+import ru.opdraft.api.seed.SubstationSeedLoader;
+
+import java.net.URI;
+import java.util.Locale;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Интеграционный тест жизненного цикла задачи и бланка переключений:
+ * создание задачи, ручной черновик, правка операций, детерминированная
+ * верификация, согласование с ЭП, исполнение, архив, RBAC и RFC 7807.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "opdraft.seed.enabled=false")
+@Testcontainers
+@Import(TestJwtConfiguration.class)
+class BlankLifecycleIntegrationTest {
+
+    private static final String SEED_LOCATION = "classpath:seeds/pilot-substation.yaml";
+    private static final String PILOT_SUBSTATION = "ПС-10 «Пилотная»";
+
+    @Container
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
+
+    @DynamicPropertySource
+    static void datasourceProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", postgres::getJdbcUrl);
+        registry.add("spring.datasource.username", postgres::getUsername);
+        registry.add("spring.datasource.password", postgres::getPassword);
+    }
+
+    @Autowired
+    private TestRestTemplate rest;
+    @Autowired
+    private ObjectMapper objectMapper;
+    @Autowired
+    private SubstationSeedLoader seedLoader;
+    @Autowired
+    private ResourceLoader resourceLoader;
+    @Autowired
+    private SubstationRepository substationRepository;
+
+    private Long pilotSubstationId;
+
+    @BeforeEach
+    void loadPilotSeed() {
+        // JDK HttpURLConnection не поддерживает PATCH — используем java.net.http.HttpClient.
+        rest.getRestTemplate().setRequestFactory(new JdkClientHttpRequestFactory());
+        seedLoader.load(resourceLoader.getResource(SEED_LOCATION), "test-engineer");
+        pilotSubstationId = substationRepository.findFirstByName(PILOT_SUBSTATION).orElseThrow().getId();
+    }
+
+    @Test
+    void fullLifecycleFromTaskToArchive() throws Exception {
+        JsonNode task = body(exchange(HttpMethod.POST, URI.create("/tasks"), "operator", """
+                {"substationId": %d, "text": "Вывести в ремонт ввод 1"}
+                """.formatted(pilotSubstationId)), HttpStatus.CREATED);
+        long taskId = task.get("id").asLong();
+        assertThat(task.get("substationId").asLong()).isEqualTo(pilotSubstationId);
+        assertThat(task.get("createdBy").asText()).isEqualTo("operator");
+
+        JsonNode draft = body(exchange(HttpMethod.POST,
+                URI.create("/tasks/" + taskId + "/draft"), "operator", null), HttpStatus.CREATED);
+        long blankId = draft.get("id").asLong();
+        assertThat(draft.get("status").asText()).isEqualTo("DRAFT");
+        assertThat(draft.get("requiresManualEdit").asBoolean()).isTrue();
+        assertThat(draft.get("operations")).isEmpty();
+
+        JsonNode saved = body(exchange(HttpMethod.PUT,
+                URI.create("/blanks/" + blankId + "/operations"), "operator", """
+                        {
+                          "operations": [
+                            {
+                              "id": "op-1",
+                              "type": "NOTIFY_DISPATCHER",
+                              "targetDeviceId": "dev:Ввод 1",
+                              "source": "HUMAN",
+                              "note": "Уведомить диспетчера"
+                            }
+                          ]
+                        }
+                        """), HttpStatus.OK);
+        assertThat(saved.get("operations")).hasSize(1);
+        assertThat(saved.get("operations").get(0).get("source").asText()).isEqualTo("HUMAN");
+        assertThat(saved.get("operations").get(0).get("executed").asBoolean()).isFalse();
+
+        JsonNode report = body(exchange(HttpMethod.POST,
+                URI.create("/blanks/" + blankId + "/verify"), "engineer", null), HttpStatus.OK);
+        assertThat(report.get("valid").asBoolean()).isTrue();
+        assertThat(report.get("issues")).isEmpty();
+
+        JsonNode loaded = body(exchange(HttpMethod.GET,
+                URI.create("/blanks/" + blankId), "dispatcher", null), HttpStatus.OK);
+        assertThat(loaded.get("status").asText()).isEqualTo("UNDER_VERIFICATION");
+        assertThat(loaded.get("verification").get("valid").asBoolean()).isTrue();
+
+        JsonNode submitted = body(exchange(HttpMethod.POST,
+                URI.create("/blanks/" + blankId + "/submit"), "operator", """
+                        {"comment": "На согласование"}
+                        """), HttpStatus.OK);
+        assertThat(submitted.get("status").asText()).isEqualTo("ON_APPROVAL");
+
+        JsonNode approved = body(exchange(HttpMethod.POST,
+                URI.create("/blanks/" + blankId + "/approve"), "dispatcher", """
+                        {"comment": "Согласовано", "signature": "test-signature"}
+                        """), HttpStatus.OK);
+        assertThat(approved.get("status").asText()).isEqualTo("APPROVED");
+
+        JsonNode completed = body(exchange(HttpMethod.PATCH,
+                URI.create("/blanks/" + blankId + "/execution"), "operator", """
+                        {"operationId": "op-1", "executed": true, "comment": "Выполнено"}
+                        """), HttpStatus.OK);
+        assertThat(completed.get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(completed.get("operations").get(0).get("executed").asBoolean()).isTrue();
+        assertThat(completed.get("operations").get(0).get("executedBy").asText()).isEqualTo("operator");
+
+        URI archiveUri = UriComponentsBuilder.fromPath("/archive")
+                .queryParam("q", "Пилотная")
+                .build().encode().toUri();
+        JsonNode archive = body(exchange(HttpMethod.GET, archiveUri, "engineer", null), HttpStatus.OK);
+        assertThat(archive.isArray()).isTrue();
+        assertThat(archive.findValuesAsText("id")).contains(String.valueOf(blankId));
+    }
+
+    @Test
+    void submitWithVerifierErrorsReturnsProblemAndNeedsCorrection() throws Exception {
+        JsonNode task = body(exchange(HttpMethod.POST, URI.create("/tasks"), "operator", """
+                {"substationId": %d, "text": "Некорректная последовательность"}
+                """.formatted(pilotSubstationId)), HttpStatus.CREATED);
+        JsonNode draft = body(exchange(HttpMethod.POST,
+                URI.create("/tasks/" + task.get("id").asLong() + "/draft"), "operator", null),
+                HttpStatus.CREATED);
+        long blankId = draft.get("id").asLong();
+
+        exchange(HttpMethod.PUT, URI.create("/blanks/" + blankId + "/operations"), "operator", """
+                {
+                  "operations": [
+                    {
+                      "id": "op-bad",
+                      "type": "CHECK_POSITION",
+                      "targetDeviceId": "dev:Нет такого аппарата",
+                      "source": "HUMAN"
+                    }
+                  ]
+                }
+                """);
+
+        JsonNode report = body(exchange(HttpMethod.POST,
+                URI.create("/blanks/" + blankId + "/verify"), "operator", null), HttpStatus.OK);
+        assertThat(report.get("valid").asBoolean()).isFalse();
+        assertThat(report.get("issues").get(0).get("type").asText()).isEqualTo("UNKNOWN_DEVICE");
+
+        ResponseEntity<String> submitResponse = exchange(HttpMethod.POST,
+                URI.create("/blanks/" + blankId + "/submit"), "operator", "{}");
+        assertThat(submitResponse.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(submitResponse.getHeaders().getContentType())
+                .matches(type -> type.isCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        JsonNode problem = objectMapper.readTree(submitResponse.getBody());
+        assertThat(problem.get("code").asText()).isEqualTo("VERIFICATION_FAILED");
+        assertThat(problem.get("errors")).hasSize(1);
+        assertThat(problem.get("errors").get(0).get("field").asText()).isEqualTo("op-bad");
+
+        JsonNode after = body(exchange(HttpMethod.GET,
+                URI.create("/blanks/" + blankId), "operator", null), HttpStatus.OK);
+        assertThat(after.get("status").asText()).isEqualTo("NEEDS_CORRECTION");
+    }
+
+    @Test
+    void rbacAndConfigFlagsEnforced() throws Exception {
+        ResponseEntity<String> unauthenticated = rest.exchange(
+                "/config", HttpMethod.GET, HttpEntity.EMPTY, String.class);
+        assertThat(unauthenticated.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertProblem(unauthenticated, "UNAUTHORIZED");
+
+        ResponseEntity<String> config = rest.exchange(
+                "/config", HttpMethod.GET, new HttpEntity<>(headers("operator")), String.class);
+        assertThat(config.getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode configBody = objectMapper.readTree(config.getBody());
+        assertThat(configBody.get("aiAvailable").asBoolean()).isFalse();
+        assertThat(configBody.get("manualMode").asBoolean()).isTrue();
+
+        ResponseEntity<String> forbidden = exchange(HttpMethod.POST,
+                URI.create("/blanks/1/approve"), "operator", """
+                        {"signature": "test-signature"}
+                        """);
+        assertThat(forbidden.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertProblem(forbidden, "ACCESS_DENIED");
+
+        ResponseEntity<String> forbiddenTask = exchange(HttpMethod.POST,
+                URI.create("/tasks"), "guest", """
+                        {"substationId": %d, "text": "Запрещено"}
+                        """.formatted(pilotSubstationId));
+        assertThat(forbiddenTask.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertProblem(forbiddenTask, "ACCESS_DENIED");
+    }
+
+    private ResponseEntity<String> exchange(HttpMethod method, URI uri, String user, String json) {
+        HttpEntity<String> entity;
+        if (json == null) {
+            entity = new HttpEntity<>(headers(user));
+        } else {
+            HttpHeaders headers = headers(user);
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            entity = new HttpEntity<>(json, headers);
+        }
+        return rest.exchange(uri, method, entity, String.class);
+    }
+
+    private JsonNode body(ResponseEntity<String> response, HttpStatus expected) throws Exception {
+        assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(expected);
+        assertThat(response.getBody()).isNotNull();
+        return objectMapper.readTree(response.getBody());
+    }
+
+    private static HttpHeaders headers(String user) {
+        String role = user.equals("guest") ? "GUEST" : user.toUpperCase(Locale.ROOT);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(TestJwtSupport.token(user, role));
+        return headers;
+    }
+
+    private static void assertProblem(ResponseEntity<String> response, String expectedCode) {
+        assertThat(response.getHeaders().getContentType())
+                .isNotNull()
+                .matches(type -> type.isCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        assertThat(response.getBody()).contains("\"code\":\"" + expectedCode + "\"");
+    }
+}

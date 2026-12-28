@@ -5,15 +5,30 @@ info:
   description: >
     REST-контракт системы поддержки разработки бланков переключений.
     Источник истины для REST-слоя: сначала спецификация, затем контроллеры и DTO.
+    Спецификация синхронизируется с springdoc-контрактом тестом
+    OpenApiContractSyncTest.
   contact:
     name: OpDraft
   license:
     name: Proprietary
+    url: https://opdraft.example/license
 servers:
   - url: /
 tags:
   - name: Network
     description: Чтение формальной модели сети подстанции для фронтенда и верификатора.
+  - name: Reference data
+    description: Справочники подстанций, присоединений и аппаратов.
+  - name: Tasks
+    description: Задачи на переключение и генерация черновика бланка.
+  - name: Blanks
+    description: Черновики, верификация и жизненный цикл бланков переключений.
+  - name: Archive
+    description: Поиск по архиву завершённых бланков переключений.
+  - name: Config
+    description: Конфигурация доступности ИИ-контура и SCADA-интеграции.
+security:
+  - bearerAuth: []
 paths:
   /network/{substationId}:
     get:
@@ -73,26 +88,609 @@ paths:
                 activeGroundings: []
                 topologyEdges: []
                 energizedSourceIds: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
-          description: Требуется аутентификация.
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: >
-            Недостаточно прав: realm-роль Keycloak не входит в
-            `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
+          $ref: "#/components/responses/Forbidden"
         "404":
-          description: Подстанция не найдена.
+          $ref: "#/components/responses/NotFound"
+  /substations:
+    get:
+      tags: [Reference data]
+      operationId: listSubstations
+      summary: Список подстанций
+      description: Постраничный список подстанций. Доступ — любой аутентифицированный пользователь.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: name
+          in: query
+          required: false
+          description: Фильтр по фрагменту наименования (без учёта регистра).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Страница подстанций.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageSubstation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Reference data]
+      operationId: createSubstation
+      summary: Создать подстанцию
+      description: Создание подстанции. Доступ — `ENGINEER`, `ADMIN`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubstationRequest"
+      responses:
+        "201":
+          description: Подстанция создана.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Substation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /substations/{id}:
+    put:
+      tags: [Reference data]
+      operationId: updateSubstation
+      summary: Обновить подстанцию
+      description: Изменение подстанции. Доступ — `ENGINEER`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubstationRequest"
+      responses:
+        "200":
+          description: Подстанция обновлена.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Substation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /bays:
+    get:
+      tags: [Reference data]
+      operationId: listBays
+      summary: Список присоединений
+      description: Постраничный список присоединений. Доступ — любой аутентифицированный пользователь.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: substationId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Страница присоединений.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageBay"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Reference data]
+      operationId: createBay
+      summary: Создать присоединение
+      description: Создание присоединения. Доступ — `ENGINEER`, `ADMIN`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BayRequest"
+      responses:
+        "201":
+          description: Присоединение создано.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bay"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /bays/{id}:
+    put:
+      tags: [Reference data]
+      operationId: updateBay
+      summary: Обновить присоединение
+      description: Изменение присоединения. Доступ — `ENGINEER`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BayRequest"
+      responses:
+        "200":
+          description: Присоединение обновлено.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bay"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /devices:
+    get:
+      tags: [Reference data]
+      operationId: listDevices
+      summary: Список аппаратов
+      description: Постраничный список аппаратов. Доступ — любой аутентифицированный пользователь.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: substationId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: bayId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Страница аппаратов.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageDevice"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Reference data]
+      operationId: createDevice
+      summary: Создать аппарат
+      description: Создание аппарата. Доступ — `ENGINEER`, `ADMIN`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceRequest"
+      responses:
+        "201":
+          description: Аппарат создан.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /devices/{id}:
+    put:
+      tags: [Reference data]
+      operationId: updateDevice
+      summary: Обновить аппарат
+      description: Изменение аппарата. Доступ — `ENGINEER`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceRequest"
+      responses:
+        "200":
+          description: Аппарат обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /tasks:
+    post:
+      tags: [Tasks]
+      operationId: createTask
+      summary: Создать задачу на переключение
+      description: >
+        Создаёт задачу по свободному тексту или заявке для выбранной подстанции.
+        Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTaskRequest"
+      responses:
+        "201":
+          description: Задача создана.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskDto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /tasks/{id}/draft:
+    post:
+      tags: [Tasks]
+      operationId: generateDraft
+      summary: Сгенерировать черновик бланка
+      description: >
+        Создаёт черновик бланка для задачи. При недоступном ИИ-контуре
+        создаётся пустой черновик для ручного режима (`requiresManualEdit=true`),
+        что обеспечивает деградацию без ИИ. Доступ — `OPERATOR`, `DISPATCHER`,
+        `ENGINEER`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "201":
+          description: Черновик бланка создан.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlankDto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Для задачи уже существует бланк (`code=BLANK_ALREADY_EXISTS`).
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /blanks/{id}:
+    get:
+      tags: [Blanks]
+      operationId: getBlank
+      summary: Получить бланк
+      description: >
+        Возвращает бланк с операциями, текущим статусом и последним отчётом
+        верификатора. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Бланк переключений.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlankDto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /blanks/{id}/verify:
+    post:
+      tags: [Blanks]
+      operationId: verifyBlank
+      summary: Верифицировать бланк
+      description: >
+        Запускает детерминированный верификатор для текущей версии бланка и
+        сохраняет отчёт. При замечаниях переводит бланк в `NEEDS_CORRECTION`,
+        иначе — в `UNDER_VERIFICATION`. Доступ — `OPERATOR`, `DISPATCHER`,
+        `ENGINEER`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Отчёт верификатора.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationReportDto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /blanks/{id}/operations:
+    put:
+      tags: [Blanks]
+      operationId: saveBlankOperations
+      summary: Сохранить операции бланка
+      description: >
+        Заменяет последовательность операций с различением авторства AI/HUMAN;
+        сбрасывает предыдущий отчёт верификатора и переводит бланк в `DRAFT`.
+        Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveOperationsRequest"
+      responses:
+        "200":
+          description: Операции сохранены.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlankDto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Операция недоступна в текущем статусе бланка (`code=BLANK_NOT_EDITABLE`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /blanks/{id}/submit:
+    post:
+      tags: [Blanks]
+      operationId: submitBlank
+      summary: Отправить бланк на согласование
+      description: >
+        Повторно верифицирует бланк и переводит его в статус `ON_APPROVAL`.
+        При замечаниях ERROR возвращает 409 `VERIFICATION_FAILED`. Доступ —
+        `OPERATOR`, `ENGINEER`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitBlankRequest"
+      responses:
+        "200":
+          description: Бланк отправлен на согласование.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlankDto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /blanks/{id}/approve:
+    post:
+      tags: [Blanks]
+      operationId: approveBlank
+      summary: Утвердить бланк с ЭП
+      description: >
+        Утверждает бланк в статусе `ON_APPROVAL` с электронной подписью и
+        переводит в `APPROVED`. Доступ — `DISPATCHER`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveBlankRequest"
+      responses:
+        "200":
+          description: Бланк утверждён.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlankDto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /blanks/{id}/reject:
+    post:
+      tags: [Blanks]
+      operationId: rejectBlank
+      summary: Отклонить бланк
+      description: >
+        Отклоняет бланк в статусе `ON_APPROVAL` с указанием причины и
+        переводит его в `NEEDS_CORRECTION`. Доступ — `DISPATCHER`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectBlankRequest"
+      responses:
+        "200":
+          description: Бланк отклонён.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlankDto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /blanks/{id}/execution:
+    patch:
+      tags: [Blanks]
+      operationId: updateExecution
+      summary: Отметить выполнение операции
+      description: >
+        Обновляет отметку выполнения одной операции утверждённого бланка;
+        после выполнения всех операций переводит бланк в `COMPLETED`.
+        Доступ — `OPERATOR`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExecutionUpdateRequest"
+      responses:
+        "200":
+          description: Отметка исполнения обновлена.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlankDto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /archive:
+    get:
+      tags: [Archive]
+      operationId: searchArchive
+      summary: Поиск по архиву
+      description: >
+        Возвращает завершённые бланки, отфильтрованные по строке q
+        (наименование подстанции, текст задачи, автор). Доступ — `OPERATOR`,
+        `DISPATCHER`, `ENGINEER`, `ADMIN`.
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Поисковая строка по архиву завершённых бланков.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Найденные записи архива.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ArchiveItemDto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /config:
+    get:
+      tags: [Config]
+      operationId: getConfig
+      summary: Флаги доступности контуров
+      description: >
+        Сообщает фронтенду о доступности ИИ-контура, SCADA-интеграции и о
+        работе в ручном режиме. Доступ — любой аутентифицированный пользователь.
+      responses:
+        "200":
+          description: Текущая конфигурация доступности контуров.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigDto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 components:
   securitySchemes:
     bearerAuth:
@@ -105,18 +703,112 @@ components:
         в claim `realm_access.roles` и маппятся в Spring Security authorities
         `ROLE_OPERATOR`, `ROLE_DISPATCHER`, `ROLE_ENGINEER`, `ROLE_ADMIN`.
         Заголовок: `Authorization: Bearer <access_token>`.
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      description: Числовой идентификатор ресурса.
+      schema:
+        type: integer
+        format: int64
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Номер страницы (с 0).
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      required: false
+      description: Размер страницы (1..100).
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    BadRequest:
+      description: Некорректный запрос (`VALIDATION_ERROR` или `INVALID_REQUEST`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: Требуется аутентификация (`code=UNAUTHORIZED`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: Недостаточно прав (`code=ACCESS_DENIED`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: Ресурс не найден (`code=RESOURCE_NOT_FOUND`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: Конфликт состояния или данных (`code` уточняет причину).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
   schemas:
+    Problem:
+      type: object
+      description: Ошибка в формате RFC 7807 (application/problem+json).
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+          description: Код ошибки домена.
+        errors:
+          type: array
+          description: Детализация по полям/операциям.
+          items:
+            $ref: "#/components/schemas/ProblemFieldError"
+    ProblemFieldError:
+      type: object
+      description: Детализация ошибки по полю запроса или операции.
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+        message:
+          type: string
     NetworkView:
       type: object
       description: Снимок модели сети подстанции.
-      required:
-        - substationId
-        - substationName
-        - nodes
-        - devices
-        - activeGroundings
-        - topologyEdges
-        - energizedSourceIds
       properties:
         substationId:
           type: string
@@ -157,10 +849,6 @@ components:
     NetworkNode:
       type: object
       description: Узел схемы подстанции.
-      required:
-        - id
-        - name
-        - kind
       properties:
         id:
           type: string
@@ -172,18 +860,9 @@ components:
         voltageClass:
           type: string
           nullable: true
-          description: Заполнено для узлов BAY и CONDUCTOR.
-          enum:
-            - KV_0_4
-            - KV_6
-            - KV_10
-            - KV_20
-            - KV_35
-            - KV_110
-            - KV_220
-            - KV_330
-            - KV_500
-            - KV_750
+          description: >-
+            Класс напряжения (KV_0_4, KV_6, KV_10, KV_20, KV_35, KV_110,
+            KV_220, KV_330, KV_500, KV_750); заполнено для BAY и CONDUCTOR.
         nominalKv:
           type: number
           format: double
@@ -206,14 +885,6 @@ components:
     DeviceState:
       type: object
       description: Аппарат первичной схемы и его текущее состояние.
-      required:
-        - id
-        - bayId
-        - name
-        - type
-        - state
-        - controlPlaces
-        - aliases
       properties:
         id:
           type: string
@@ -223,15 +894,17 @@ components:
           type: string
         type:
           type: string
-          enum: [BREAKER, DISCONNECTOR, GROUNDING_SWITCH, PORTABLE_GROUNDING]
+          description: >-
+            Тип аппарата: BREAKER, DISCONNECTOR, GROUNDING_SWITCH или
+            PORTABLE_GROUNDING.
         state:
           type: string
-          enum: [CLOSED, OPEN, UNKNOWN]
+          description: "Коммутационное положение: CLOSED, OPEN или UNKNOWN."
         controlPlaces:
           type: array
+          description: "Доступные места управления: LOCAL и/или REMOTE."
           items:
             type: string
-            enum: [LOCAL, REMOTE]
         aliases:
           type: array
           description: Нормализованные синонимы наименования аппарата.
@@ -240,11 +913,6 @@ components:
     Grounding:
       type: object
       description: Наложенное заземление аппарата.
-      required:
-        - id
-        - deviceId
-        - name
-        - type
       properties:
         id:
           type: string
@@ -254,15 +922,10 @@ components:
           type: string
         type:
           type: string
-          enum: [BUILT_IN, PORTABLE]
+          description: "Тип заземления: BUILT_IN или PORTABLE."
     TopologyEdge:
       type: object
       description: Связь двух проводников через последовательный коммутационный аппарат.
-      required:
-        - deviceId
-        - fromConductorId
-        - toConductorId
-        - conducting
       properties:
         deviceId:
           type: string
@@ -273,28 +936,548 @@ components:
         conducting:
           type: boolean
           description: Истина, если аппарат находится в положении CLOSED.
-    Problem:
+    Substation:
       type: object
-      description: Ошибка в формате RFC 7807 (application/problem+json).
-      required:
-        - type
-        - title
-        - status
-        - detail
+      description: Подстанция из справочника.
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        voltageKv:
+          type: number
+        description:
+          type: string
+    SubstationRequest:
+      type: object
+      description: Запрос на создание или изменение подстанции.
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        voltageKv:
+          type: number
+        description:
+          type: string
+          maxLength: 4000
+    Bay:
+      type: object
+      description: Присоединение подстанции.
+      properties:
+        id:
+          type: integer
+          format: int64
+        substationId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        voltageKv:
+          type: number
+    BayRequest:
+      type: object
+      description: Запрос на создание или изменение присоединения.
+      required: [substationId, name]
+      properties:
+        substationId:
+          type: integer
+          format: int64
+        name:
+          type: string
+          maxLength: 255
+        voltageKv:
+          type: number
+    Device:
+      type: object
+      description: Аппарат подстанции из справочника.
+      properties:
+        id:
+          type: integer
+          format: int64
+        bayId:
+          type: integer
+          format: int64
+        substationId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        type:
+          type: string
+        state:
+          type: string
+        controlPlaces:
+          type: array
+          items:
+            type: string
+    DeviceRequest:
+      type: object
+      description: Запрос на создание или изменение аппарата.
+      required: [bayId, name, type]
+      properties:
+        bayId:
+          type: integer
+          format: int64
+        name:
+          type: string
+          maxLength: 255
+        type:
+          type: string
+          maxLength: 64
+        state:
+          type: string
+          maxLength: 64
+        controlPlaces:
+          type: array
+          items:
+            type: string
+    CreateTaskRequest:
+      type: object
+      description: Запрос на создание задачи на переключение (свободный текст или заявка).
+      required: [substationId, text]
+      properties:
+        substationId:
+          type: integer
+          format: int64
+        text:
+          type: string
+          maxLength: 4000
+    TaskDto:
+      type: object
+      description: Задача на переключение, созданная оператором.
+      required: [id, substationId, text, createdBy, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        substationId:
+          type: integer
+          format: int64
+        text:
+          type: string
+        blankId:
+          type: integer
+          format: int64
+          nullable: true
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    BlankOperationRequest:
+      type: object
+      description: Операция бланка в запросе на сохранение правок.
+      required: [id, type, targetDeviceId, source]
+      properties:
+        id:
+          type: string
+          maxLength: 64
+        type:
+          type: string
+          enum:
+            - DISCONNECT
+            - CONNECT
+            - GROUND
+            - UNGROUND
+            - CHECK_ABSENT_VOLTAGE
+            - CHECK_LOCKOUT
+            - HANG_SIGN
+            - NOTIFY_DISPATCHER
+            - CHECK_POSITION
+        targetDeviceId:
+          type: string
+          maxLength: 255
+        groundingId:
+          type: string
+          maxLength: 255
+          nullable: true
+        controlPlace:
+          type: string
+          enum: [LOCAL, REMOTE]
+          nullable: true
+        source:
+          type: string
+          enum: [AI, HUMAN]
+        note:
+          type: string
+          maxLength: 2000
+          nullable: true
+    SaveOperationsRequest:
+      type: object
+      description: Запрос на сохранение операций бланка (правки человека или ИИ).
+      required: [operations]
+      properties:
+        operations:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/BlankOperationRequest"
+    BlankOperationDto:
+      type: object
+      description: Операция бланка с отметкой авторства и исполнения.
+      required: [id, type, targetDeviceId, source, executed]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum:
+            - DISCONNECT
+            - CONNECT
+            - GROUND
+            - UNGROUND
+            - CHECK_ABSENT_VOLTAGE
+            - CHECK_LOCKOUT
+            - HANG_SIGN
+            - NOTIFY_DISPATCHER
+            - CHECK_POSITION
+        targetDeviceId:
+          type: string
+        groundingId:
+          type: string
+          nullable: true
+        controlPlace:
+          type: string
+          enum: [LOCAL, REMOTE]
+          nullable: true
+        source:
+          type: string
+          enum: [AI, HUMAN]
+        note:
+          type: string
+          nullable: true
+        executed:
+          type: boolean
+        executedAt:
+          type: string
+          format: date-time
+          nullable: true
+        executedBy:
+          type: string
+          nullable: true
+    DeviceStateChangeDto:
+      type: object
+      description: Предсказанное состояние аппарата после применения последовательности операций.
+      required: [deviceId, state]
+      properties:
+        deviceId:
+          type: string
+        state:
+          type: string
+          enum: [OPEN, CLOSED, UNKNOWN]
+    VerificationIssueDto:
+      type: object
+      description: Замечание детерминированного верификатора.
+      required: [type, operationId, deviceId, message, ruleId, normativeRef, severity]
       properties:
         type:
           type: string
-          format: uri-reference
+          enum:
+            - ENERGIZED_GROUNDING
+            - LOAD_BREAK
+            - UNKNOWN_DEVICE
+            - ORPHAN_GROUNDING
+            - ORDER_VIOLATION
+            - BLOCKING_RULE_VIOLATION
+            - MISSED_PREREQUISITE
+        operationId:
+          type: string
+        deviceId:
+          type: string
+        message:
+          type: string
+        ruleId:
+          type: string
+        normativeRef:
+          type: string
+        severity:
+          type: string
+          enum: [ERROR, WARNING]
+    VerificationReportDto:
+      type: object
+      description: Отчёт детерминированного верификатора по текущей версии бланка.
+      required: [valid, issues]
+      properties:
+        valid:
+          type: boolean
+        issues:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerificationIssueDto"
+        predictedState:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeviceStateChangeDto"
+    BlankDto:
+      type: object
+      description: Бланк переключений с операциями, статусом и отчётом верификатора.
+      required:
+        - id
+        - taskId
+        - substationId
+        - status
+        - operations
+        - requiresManualEdit
+        - createdBy
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        taskId:
+          type: integer
+          format: int64
+        substationId:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum:
+            - DRAFT
+            - UNDER_VERIFICATION
+            - NEEDS_CORRECTION
+            - ON_APPROVAL
+            - APPROVED
+            - IN_EXECUTION
+            - COMPLETED
+        operations:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlankOperationDto"
+        verification:
+          $ref: "#/components/schemas/VerificationReportDto"
+        requiresManualEdit:
+          type: boolean
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    SubmitBlankRequest:
+      type: object
+      description: Запрос на отправку бланка на согласование.
+      properties:
+        comment:
+          type: string
+          maxLength: 2000
+          nullable: true
+    ApproveBlankRequest:
+      type: object
+      description: Запрос на утверждение бланка с электронной подписью.
+      required: [signature]
+      properties:
+        comment:
+          type: string
+          maxLength: 2000
+          nullable: true
+        signature:
+          type: string
+          maxLength: 8192
+    RejectBlankRequest:
+      type: object
+      description: Запрос на отклонение бланка с указанием причины.
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 2000
+    ExecutionUpdateRequest:
+      type: object
+      description: Запрос на отметку исполнения одной операции бланка.
+      required: [operationId, executed]
+      properties:
+        operationId:
+          type: string
+          maxLength: 64
+        executed:
+          type: boolean
+        comment:
+          type: string
+          maxLength: 1000
+          nullable: true
+    ArchiveItemDto:
+      type: object
+      description: Запись архива выполненных бланков.
+      required: [id, substationId, substationName, title, status, createdBy]
+      properties:
+        id:
+          type: integer
+          format: int64
+        substationId:
+          type: integer
+          format: int64
+        substationName:
+          type: string
         title:
           type: string
         status:
+          type: string
+          enum:
+            - DRAFT
+            - UNDER_VERIFICATION
+            - NEEDS_CORRECTION
+            - ON_APPROVAL
+            - APPROVED
+            - IN_EXECUTION
+            - COMPLETED
+        createdBy:
+          type: string
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        snippet:
+          type: string
+          nullable: true
+    ConfigDto:
+      type: object
+      description: Флаги доступности ИИ-контура и SCADA-интеграции для фронтенда.
+      required: [aiAvailable, scadaAvailable, manualMode]
+      properties:
+        aiAvailable:
+          type: boolean
+        scadaAvailable:
+          type: boolean
+        manualMode:
+          type: boolean
+    SortObject:
+      type: object
+      properties:
+        direction:
+          type: string
+        nullHandling:
+          type: string
+        ascending:
+          type: boolean
+        property:
+          type: string
+        ignoreCase:
+          type: boolean
+    PageableObject:
+      type: object
+      properties:
+        offset:
+          type: integer
+          format: int64
+        sort:
+          type: array
+          items:
+            $ref: "#/components/schemas/SortObject"
+        pageSize:
           type: integer
           format: int32
-        detail:
-          type: string
-        instance:
-          type: string
-          format: uri-reference
-        code:
-          type: string
-          description: Код ошибки домена.
+        pageNumber:
+          type: integer
+          format: int32
+        paged:
+          type: boolean
+        unpaged:
+          type: boolean
+    PageSubstation:
+      type: object
+      properties:
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/Substation"
+        number:
+          type: integer
+          format: int32
+        sort:
+          type: array
+          items:
+            $ref: "#/components/schemas/SortObject"
+        first:
+          type: boolean
+        last:
+          type: boolean
+        numberOfElements:
+          type: integer
+          format: int32
+        pageable:
+          $ref: "#/components/schemas/PageableObject"
+        empty:
+          type: boolean
+    PageBay:
+      type: object
+      properties:
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/Bay"
+        number:
+          type: integer
+          format: int32
+        sort:
+          type: array
+          items:
+            $ref: "#/components/schemas/SortObject"
+        first:
+          type: boolean
+        last:
+          type: boolean
+        numberOfElements:
+          type: integer
+          format: int32
+        pageable:
+          $ref: "#/components/schemas/PageableObject"
+        empty:
+          type: boolean
+    PageDevice:
+      type: object
+      properties:
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/Device"
+        number:
+          type: integer
+          format: int32
+        sort:
+          type: array
+          items:
+            $ref: "#/components/schemas/SortObject"
+        first:
+          type: boolean
+        last:
+          type: boolean
+        numberOfElements:
+          type: integer
+          format: int32
+        pageable:
+          $ref: "#/components/schemas/PageableObject"
+        empty:
+          type: boolean

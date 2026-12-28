@@ -39,6 +39,11 @@ public class SecurityConfig {
 
     private static final String ACTUATOR_HEALTH = "/actuator/health";
     private static final String ACTUATOR_INFO = "/actuator/info";
+    private static final String[] OPENAPI_PATHS = {
+            "/v3/api-docs/**",
+            "/swagger-ui/**",
+            "/swagger-ui.html"
+    };
     private static final String[] REFERENCE_PATHS = {
             "/substations/**",
             "/bays/**",
@@ -86,6 +91,7 @@ public class SecurityConfig {
                                         "ACCESS_DENIED")))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(ACTUATOR_HEALTH, ACTUATOR_INFO).permitAll()
+                        .requestMatchers(OPENAPI_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/network/**").hasAnyRole(NETWORK_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, REFERENCE_PATHS).authenticated()
                         .requestMatchers(HttpMethod.POST, REFERENCE_PATHS)

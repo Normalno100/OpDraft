@@ -1,5 +1,7 @@
 package ru.opdraft.api.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -26,6 +28,7 @@ import java.net.URI;
 @RestController
 @RequestMapping("/substations")
 @Validated
+@Tag(name = "Reference data", description = "Справочники подстанций, присоединений и аппаратов.")
 public class SubstationController {
 
     private final SubstationService service;
@@ -35,6 +38,7 @@ public class SubstationController {
     }
 
     @GetMapping
+    @Operation(operationId = "listSubstations", summary = "Список подстанций")
     public Page<SubstationDto> list(
             @RequestParam(name = "page", defaultValue = "0") @Min(0) int page,
             @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size,
@@ -43,7 +47,9 @@ public class SubstationController {
     }
 
     @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('ENGINEER', 'ADMIN')")
+    @Operation(operationId = "createSubstation", summary = "Создать подстанцию")
     public ResponseEntity<SubstationDto> create(@Valid @RequestBody SubstationRequest request) {
         SubstationDto created = service.create(request);
         return ResponseEntity.created(URI.create("/substations/" + created.id())).body(created);
@@ -52,6 +58,7 @@ public class SubstationController {
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('ENGINEER', 'ADMIN')")
     @ResponseStatus(HttpStatus.OK)
+    @Operation(operationId = "updateSubstation", summary = "Обновить подстанцию")
     public SubstationDto update(@PathVariable("id") Long id,
                                 @Valid @RequestBody SubstationRequest request) {
         return service.update(id, request);

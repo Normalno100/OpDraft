@@ -26,6 +26,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -53,7 +54,10 @@ class KeycloakOidcIntegrationTest {
 
     @Container
     static KeycloakContainer keycloak = new KeycloakContainer("quay.io/keycloak/keycloak:26.8")
-            .withRealmImportFile("/keycloak/realm-export.json");
+            .withRealmImportFile("/keycloak/realm-export.json")
+            // Keycloak 26 в dev-режиме пересобирает Quarkus при старте;
+            // на нагруженном CI-раннере 120 секунд по умолчанию недостаточно.
+            .withStartupTimeout(Duration.ofSeconds(240));
 
     private static String clientSecret;
 

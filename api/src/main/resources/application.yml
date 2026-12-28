@@ -33,7 +33,19 @@ management:
       exposure:
         include: health,info
 
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+  default-produces-media-type: application/json
+  default-consumes-media-type: application/json
+
 opdraft:
   seed:
     enabled: true
     location: classpath:seeds/pilot-substation.yaml
+  ai:
+    available: ${OPDRAFT_AI_AVAILABLE:false}
+  scada:
+    available: ${OPDRAFT_SCADA_AVAILABLE:false}

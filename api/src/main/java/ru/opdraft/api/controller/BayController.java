@@ -1,5 +1,7 @@
 package ru.opdraft.api.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -26,6 +28,7 @@ import java.net.URI;
 @RestController
 @RequestMapping("/bays")
 @Validated
+@Tag(name = "Reference data")
 public class BayController {
 
     private final BayService service;
@@ -35,6 +38,7 @@ public class BayController {
     }
 
     @GetMapping
+    @Operation(operationId = "listBays", summary = "Список присоединений")
     public Page<BayDto> list(
             @RequestParam(name = "page", defaultValue = "0") @Min(0) int page,
             @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size,
@@ -44,7 +48,9 @@ public class BayController {
     }
 
     @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('ENGINEER', 'ADMIN')")
+    @Operation(operationId = "createBay", summary = "Создать присоединение")
     public ResponseEntity<BayDto> create(@Valid @RequestBody BayRequest request) {
         BayDto created = service.create(request);
         return ResponseEntity.created(URI.create("/bays/" + created.id())).body(created);
@@ -53,6 +59,7 @@ public class BayController {
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('ENGINEER', 'ADMIN')")
     @ResponseStatus(HttpStatus.OK)
+    @Operation(operationId = "updateBay", summary = "Обновить присоединение")
     public BayDto update(@PathVariable("id") Long id,
                          @Valid @RequestBody BayRequest request) {
         return service.update(id, request);

@@ -1,5 +1,7 @@
 package ru.opdraft.api.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -26,6 +28,7 @@ import java.net.URI;
 @RestController
 @RequestMapping("/devices")
 @Validated
+@Tag(name = "Reference data")
 public class DeviceController {
 
     private final DeviceService service;
@@ -35,6 +38,7 @@ public class DeviceController {
     }
 
     @GetMapping
+    @Operation(operationId = "listDevices", summary = "Список аппаратов")
     public Page<DeviceDto> list(
             @RequestParam(name = "page", defaultValue = "0") @Min(0) int page,
             @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size,
@@ -45,7 +49,9 @@ public class DeviceController {
     }
 
     @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('ENGINEER', 'ADMIN')")
+    @Operation(operationId = "createDevice", summary = "Создать аппарат")
     public ResponseEntity<DeviceDto> create(@Valid @RequestBody DeviceRequest request) {
         DeviceDto created = service.create(request);
         return ResponseEntity.created(URI.create("/devices/" + created.id())).body(created);
@@ -54,6 +60,7 @@ public class DeviceController {
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('ENGINEER', 'ADMIN')")
     @ResponseStatus(HttpStatus.OK)
+    @Operation(operationId = "updateDevice", summary = "Обновить аппарат")
     public DeviceDto update(@PathVariable("id") Long id,
                             @Valid @RequestBody DeviceRequest request) {
         return service.update(id, request);

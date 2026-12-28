@@ -65,6 +65,19 @@ lint:openapi:
   script:
     - npx --yes @redocly/cli@latest lint docs/openapi/opdraft-api.yaml
 
+# ---------- Генерация TS-клиента для фронтенда из OpenAPI ----------
+# Сгенерированный src/api/opdraft-api.d.ts коммитится в репозиторий;
+# job ломается при расхождении спецификации и клиента.
+generate:api-client:
+  stage: build-test
+  image: node:20-alpine
+  before_script:
+    - cd frontend
+  script:
+    - npm ci --no-audit || npm install --no-audit
+    - npm run generate:api
+    - git diff --exit-code -- src/api/opdraft-api.d.ts
+
 # ---------- Импортозамещение: целевая среда сборки ----------
 # Реестры образов: registry.astralinux.ru / registry.red-soft.cc (токены — в CI/CD
 # variables, НЕ в файле). Job'ы allow_failure на переходном периоде: сигналят о
