@@ -1,5 +1,6 @@
 package ru.opdraft.api.exception;
 
+import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -13,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
@@ -139,6 +141,14 @@ public class GlobalExceptionHandler {
                                                         HttpServletRequest request) {
         return problem(HttpStatus.CONFLICT, "Conflict",
                 "Нарушение целостности данных", "DATA_INTEGRITY_VIOLATION", request, null, ex);
+    }
+
+    @ExceptionHandler({ObjectOptimisticLockingFailureException.class, OptimisticLockException.class})
+    public ResponseEntity<ProblemDetail> handleOptimisticLock(Exception ex,
+                                                              HttpServletRequest request) {
+        return problem(HttpStatus.CONFLICT, "Conflict",
+                "Бланк изменён другим пользователем; обновите данные и повторите операцию",
+                "VERSION_CONFLICT", request, null, ex);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

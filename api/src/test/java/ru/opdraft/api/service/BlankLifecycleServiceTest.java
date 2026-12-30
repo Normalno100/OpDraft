@@ -7,7 +7,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import ru.opdraft.api.entity.BlankEntity;
+import ru.opdraft.api.entity.BlankStatusHistoryEntity;
 import ru.opdraft.api.exception.DomainException;
+import ru.opdraft.api.repository.BlankStatusHistoryRepository;
 import ru.opdraft.core.lifecycle.BlankAction;
 import ru.opdraft.core.lifecycle.BlankStatusMachine;
 import ru.opdraft.core.lifecycle.Transition;
@@ -15,6 +17,7 @@ import ru.opdraft.core.model.BlankRole;
 import ru.opdraft.core.model.BlankStatus;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -42,7 +45,7 @@ class BlankLifecycleServiceTest {
                         continue;
                     }
                     RecordingAuditPublisher publisher = new RecordingAuditPublisher();
-                    BlankLifecycleService local = new BlankLifecycleService(publisher);
+                    BlankLifecycleService local = new BlankLifecycleService(publisher, historyRepository());
                     BlankEntity blank = blank(from);
 
                     BlankStatus result = local.transition(blank, transition.action(),
@@ -74,7 +77,7 @@ class BlankLifecycleServiceTest {
                         continue;
                     }
                     RecordingAuditPublisher publisher = new RecordingAuditPublisher();
-                    BlankLifecycleService local = new BlankLifecycleService(publisher);
+                    BlankLifecycleService local = new BlankLifecycleService(publisher, historyRepository());
                     BlankEntity blank = blank(from);
 
                     assertThatThrownBy(() -> local.transition(blank, transition.action(),
@@ -101,7 +104,7 @@ class BlankLifecycleServiceTest {
                 }
                 for (BlankRole role : BlankRole.values()) {
                     RecordingAuditPublisher publisher = new RecordingAuditPublisher();
-                    BlankLifecycleService local = new BlankLifecycleService(publisher);
+                    BlankLifecycleService local = new BlankLifecycleService(publisher, historyRepository());
                     BlankEntity blank = blank(from);
 
                     assertThatThrownBy(() -> local.transition(blank, action,
@@ -121,7 +124,7 @@ class BlankLifecycleServiceTest {
     @Test
     void noRolesCannotPerformTransition() {
         RecordingAuditPublisher publisher = new RecordingAuditPublisher();
-        BlankLifecycleService local = new BlankLifecycleService(publisher);
+        BlankLifecycleService local = new BlankLifecycleService(publisher, historyRepository());
         BlankEntity blank = blank(BlankStatus.ON_APPROVAL);
 
         assertThatThrownBy(() -> local.transition(blank, BlankAction.APPROVE,
@@ -135,7 +138,8 @@ class BlankLifecycleServiceTest {
     @Test
     void publicTransitionUsesCurrentAuthenticatedActorAndRoles() {
         RecordingAuditPublisher publisher = new RecordingAuditPublisher();
-        BlankLifecycleService local = new BlankLifecycleService(publisher);
+        List<BlankStatusHistoryEntity> recordedHistory = new ArrayList<>();
+        BlankLifecycleService local = new BlankLifecycleService(publisher, historyRepository(recordedHistory));
         SecurityContextHolder.getContext().setAuthentication(
                 new TestingAuthenticationToken("dispatcher-1", "n/a", "ROLE_DISPATCHER"));
         try {
@@ -152,6 +156,14 @@ class BlankLifecycleServiceTest {
                     Map.of("status", "ON_APPROVAL"),
                     Map.of("status", "APPROVED", "transition", "APPROVE",
                             "comment", "Согласовано")));
+            assertThat(recordedHistory).hasSize(1);
+            BlankStatusHistoryEntity history = recordedHistory.get(0);
+            assertThat(history.getFromStatus()).isEqualTo("ON_APPROVAL");
+            assertThat(history.getToStatus()).isEqualTo("APPROVED");
+            assertThat(history.getTransition()).isEqualTo("APPROVE");
+            assertThat(history.getComment()).isEqualTo("Согласовано");
+            assertThat(history.getChangedBy()).isEqualTo("dispatcher-1");
+            assertThat(history.getChangedAt()).isNotNull();
         } finally {
             SecurityContextHolder.clearContext();
         }
@@ -193,6 +205,39 @@ class BlankLifecycleServiceTest {
 
     private static BlankEntity blank(BlankStatus status) {
         return new BlankEntity(1L, 1L, status.name());
+    }
+
+    private static BlankStatusHistoryRepository historyRepository() {
+        return historyRepository(new ArrayList<>());
+    }
+
+    /** Динамический прокси-заглушка репозитория истории без Mockito. */
+    private static BlankStatusHistoryRepository historyRepository(List<BlankStatusHistoryEntity> sink) {
+        return (BlankStatusHistoryRepository) Proxy.newProxyInstance(
+                BlankStatusHistoryRepository.class.getClassLoader(),
+                new Class<?>[]{BlankStatusHistoryRepository.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "save" -> {
+                            @SuppressWarnings("unchecked")
+                            BlankStatusHistoryEntity entity = (BlankStatusHistoryEntity) args[0];
+                            sink.add(entity);
+                            return entity;
+                        }
+                        case "toString" -> {
+                            return "InMemoryBlankStatusHistoryRepository";
+                        }
+                        case "hashCode" -> {
+                            return System.identityHashCode(proxy);
+                        }
+                        case "equals" -> {
+                            return proxy == args[0];
+                        }
+                        default -> {
+                            return null;
+                        }
+                    }
+                });
     }
 
     private record PublishedEvent(String action, String entityType, Long entityId,

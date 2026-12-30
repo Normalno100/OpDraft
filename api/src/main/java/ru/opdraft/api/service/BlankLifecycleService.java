@@ -4,7 +4,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.opdraft.api.entity.BlankEntity;
+import ru.opdraft.api.entity.BlankStatusHistoryEntity;
 import ru.opdraft.api.exception.DomainException;
+import ru.opdraft.api.repository.BlankStatusHistoryRepository;
 import ru.opdraft.api.security.CurrentActor;
 import ru.opdraft.core.lifecycle.BlankAction;
 import ru.opdraft.core.lifecycle.BlankStatusMachine;
@@ -12,6 +14,7 @@ import ru.opdraft.core.lifecycle.Transition;
 import ru.opdraft.core.model.BlankRole;
 import ru.opdraft.core.model.BlankStatus;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -41,10 +44,13 @@ public class BlankLifecycleService {
     private static final TransitionAuthorization AUTHORIZATION = new TransitionAuthorization();
 
     private final AuditPublisher auditPublisher;
+    private final BlankStatusHistoryRepository historyRepository;
     private final BlankStatusMachine machine = BlankStatusMachine.defaultMachine();
 
-    public BlankLifecycleService(AuditPublisher auditPublisher) {
+    public BlankLifecycleService(AuditPublisher auditPublisher,
+                                 BlankStatusHistoryRepository historyRepository) {
         this.auditPublisher = auditPublisher;
+        this.historyRepository = historyRepository;
     }
 
     /**
@@ -77,6 +83,15 @@ public class BlankLifecycleService {
         }
 
         blank.applyLifecycleTransition(transition.to(), AUTHORIZATION);
+
+        historyRepository.save(new BlankStatusHistoryEntity(
+                blank.getId(),
+                from.name(),
+                transition.to().name(),
+                action.name(),
+                comment,
+                actor,
+                Instant.now()));
 
         Map<String, Object> before = Map.of("status", from.name());
         Map<String, Object> after = new LinkedHashMap<>();

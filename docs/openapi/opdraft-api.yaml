@@ -479,7 +479,8 @@ paths:
       description: >
         Заменяет последовательность операций с различением авторства AI/HUMAN;
         сбрасывает предыдущий отчёт верификатора и переводит бланк в `DRAFT`.
-        Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
+        Увеличивает версию бланка; при переданной устаревшей версии возвращает
+        409 `VERSION_CONFLICT`. Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -504,7 +505,9 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: Операция недоступна в текущем статусе бланка (`code=BLANK_NOT_EDITABLE`).
+          description: >
+            Операция недоступна в текущем статусе бланка (`code=BLANK_NOT_EDITABLE`)
+            либо устарела версия бланка (`code=VERSION_CONFLICT`).
           content:
             application/problem+json:
               schema:
@@ -1109,6 +1112,13 @@ components:
       description: Запрос на сохранение операций бланка (правки человека или ИИ).
       required: [operations]
       properties:
+        version:
+          type: integer
+          format: int64
+          nullable: true
+          description: >
+            Ожидаемая версия бланка для оптимистичной блокировки. При несовпадении
+            с текущей версией возвращается 409 `VERSION_CONFLICT`.
         operations:
           type: array
           maxItems: 500
@@ -1218,6 +1228,7 @@ components:
         - taskId
         - substationId
         - status
+        - version
         - operations
         - requiresManualEdit
         - createdBy
@@ -1243,6 +1254,10 @@ components:
             - APPROVED
             - IN_EXECUTION
             - COMPLETED
+        version:
+          type: integer
+          format: int64
+          description: Версия бланка для оптимистичной блокировки (растёт при каждом изменении).
         operations:
           type: array
           items:

@@ -1,13 +1,18 @@
 package ru.opdraft.api.entity;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.SQLDelete;
 import org.hibernate.annotations.SQLRestriction;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 
@@ -61,6 +66,15 @@ public class BlankOperationEntity extends AuditableEntity {
     @Column(name = "execution_comment", length = 1000)
     private String executionComment;
 
+    /**
+     * Операция в формате jsonb по контракту {@code Operation}
+     * (id, type, targetDeviceId, groundingId, controlPlace).
+     * Синхронизирована с реляционными колонками при создании записи.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "operation_json", columnDefinition = "jsonb", nullable = false)
+    private JsonNode operationJson;
+
     protected BlankOperationEntity() {
     }
 
@@ -76,6 +90,28 @@ public class BlankOperationEntity extends AuditableEntity {
         this.controlPlace = controlPlace;
         this.source = source;
         this.note = note;
+        this.operationJson = buildOperationJson(operationId, type, targetDeviceId,
+                groundingId, controlPlace);
+    }
+
+    private static JsonNode buildOperationJson(String operationId, String type,
+                                               String targetDeviceId, String groundingId,
+                                               String controlPlace) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("id", operationId);
+        node.put("type", type);
+        node.put("targetDeviceId", targetDeviceId);
+        if (groundingId == null) {
+            node.putNull("groundingId");
+        } else {
+            node.put("groundingId", groundingId);
+        }
+        if (controlPlace == null) {
+            node.putNull("controlPlace");
+        } else {
+            node.put("controlPlace", controlPlace);
+        }
+        return node;
     }
 
     public Long getId() {
@@ -112,6 +148,10 @@ public class BlankOperationEntity extends AuditableEntity {
 
     public String getSource() {
         return source;
+    }
+
+    public JsonNode getOperationJson() {
+        return operationJson;
     }
 
     public String getNote() {

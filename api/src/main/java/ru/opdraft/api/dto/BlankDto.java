@@ -18,6 +18,9 @@ public record BlankDto(
         Long substationId,
         @Schema(description = "Текущий статус бланка.", requiredMode = Schema.RequiredMode.REQUIRED)
         BlankStatus status,
+        @Schema(description = "Версия бланка для оптимистичной блокировки.",
+                requiredMode = Schema.RequiredMode.REQUIRED)
+        long version,
         @Schema(description = "Последовательность операций бланка.",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         List<BlankOperationDto> operations,

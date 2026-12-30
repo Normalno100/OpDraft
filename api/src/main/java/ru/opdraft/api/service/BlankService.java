@@ -91,7 +91,7 @@ public class BlankService {
         }
         BlankEntity blank = new BlankEntity(taskId, substationId, BlankStatus.DRAFT.name());
         blank.setCreatedBy(CurrentActor.name());
-        BlankEntity saved = blankRepository.save(blank);
+        BlankEntity saved = blankRepository.saveAndFlush(blank);
         BlankDto after = toDto(saved);
         auditPublisher.publish("BLANK_CREATED", "BLANK", saved.getId(), null, after);
         return after;
@@ -109,6 +109,11 @@ public class BlankService {
     @Transactional
     public BlankDto saveOperations(Long id, SaveOperationsRequest request) {
         BlankEntity blank = load(id);
+        if (request.version() != null && request.version() != blank.getVersion()) {
+            throw DomainException.conflict("VERSION_CONFLICT",
+                    "Версия бланка устарела: ожидалась " + request.version()
+                            + ", текущая " + blank.getVersion());
+        }
         requireStatusIn(blank, "BLANK_NOT_EDITABLE",
                 BlankStatus.DRAFT, BlankStatus.NEEDS_CORRECTION, BlankStatus.UNDER_VERIFICATION);
         BlankDto before = toDto(blank);
@@ -155,7 +160,10 @@ public class BlankService {
         if (!BlankStatus.DRAFT.name().equals(blank.getStatus())) {
             lifecycleService.transition(blank, BlankAction.SAVE_OPERATIONS, "Операции бланка сохранены");
         }
-        blankRepository.save(blank);
+        // Явное обновление updated_at гарантирует increment @Version даже при
+        // повторном сохранении неизменного состава операций в статусе DRAFT.
+        blank.setUpdatedAt(Instant.now());
+        blankRepository.saveAndFlush(blank);
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_OPERATIONS_SAVED", "BLANK", id, before, after);
         return after;
@@ -178,7 +186,7 @@ public class BlankService {
             lifecycleService.transition(blank, action, "Верификация выполнена");
         }
         blank.setVerificationReportJson(outcome.json());
-        blankRepository.save(blank);
+        blankRepository.saveAndFlush(blank);
         auditPublisher.publish("BLANK_VERIFIED", "BLANK", id, before, toDto(blank));
         return outcome.report();
     }
@@ -202,7 +210,7 @@ public class BlankService {
                         "Верификация не пройдена при отправке");
             }
             blank.setVerificationReportJson(outcome.json());
-            blankRepository.save(blank);
+            blankRepository.saveAndFlush(blank);
             auditPublisher.publish("BLANK_SUBMIT_FAILED", "BLANK", id, before, toDto(blank));
             List<Map<String, Object>> errors = outcome.report().issues().stream()
                     .map(issue -> Map.<String, Object>of(
@@ -215,7 +223,7 @@ public class BlankService {
         blank.setSubmittedAt(Instant.now());
         lifecycleService.transition(blank, BlankAction.SUBMIT,
                 request == null ? null : request.comment());
-        blankRepository.save(blank);
+        blankRepository.saveAndFlush(blank);
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_SUBMITTED", "BLANK", id, before, after);
         return after;
@@ -233,7 +241,7 @@ public class BlankService {
                 request.comment() == null || request.comment().isBlank()
                         ? "Бланк утверждён с ЭП"
                         : request.comment());
-        blankRepository.save(blank);
+        blankRepository.saveAndFlush(blank);
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_APPROVED", "BLANK", id, before, after);
         return after;
@@ -248,7 +256,7 @@ public class BlankService {
         blank.setApprovedBy(null);
         blank.setApprovedAt(null);
         lifecycleService.transition(blank, BlankAction.REJECT, request.reason());
-        blankRepository.save(blank);
+        blankRepository.saveAndFlush(blank);
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_REJECTED", "BLANK", id, before, after);
         return after;
@@ -289,7 +297,7 @@ public class BlankService {
             blank.setCompletedAt(Instant.now());
             lifecycleService.transition(blank, BlankAction.COMPLETE, "Все операции бланка выполнены");
         }
-        blankRepository.save(blank);
+        blankRepository.saveAndFlush(blank);
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_EXECUTION_UPDATED", "BLANK", id, before, after);
         return after;
@@ -397,6 +405,7 @@ public class BlankService {
                 blank.getTaskId(),
                 blank.getSubstationId(),
                 BlankStatus.valueOf(blank.getStatus()),
+                blank.getVersion(),
                 operations,
                 verification,
                 blank.isRequiresManualEdit(),

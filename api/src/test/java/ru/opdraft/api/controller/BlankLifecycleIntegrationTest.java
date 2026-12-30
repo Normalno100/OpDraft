@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -23,7 +24,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import ru.opdraft.api.entity.AuditEvent;
+import ru.opdraft.api.entity.BlankStatusHistoryEntity;
 import ru.opdraft.api.repository.AuditEventRepository;
+import ru.opdraft.api.repository.BlankStatusHistoryRepository;
 import ru.opdraft.api.repository.SubstationRepository;
 import ru.opdraft.api.security.TestJwtConfiguration;
 import ru.opdraft.api.security.TestJwtSupport;
@@ -71,6 +74,10 @@ class BlankLifecycleIntegrationTest {
     private SubstationRepository substationRepository;
     @Autowired
     private AuditEventRepository auditEventRepository;
+    @Autowired
+    private BlankStatusHistoryRepository statusHistoryRepository;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private Long pilotSubstationId;
 
@@ -97,6 +104,7 @@ class BlankLifecycleIntegrationTest {
         assertThat(draft.get("status").asText()).isEqualTo("DRAFT");
         assertThat(draft.get("requiresManualEdit").asBoolean()).isTrue();
         assertThat(draft.get("operations")).isEmpty();
+        assertThat(draft.get("version").asLong()).isZero();
 
         JsonNode saved = body(exchange(HttpMethod.PUT,
                 URI.create("/blanks/" + blankId + "/operations"), "operator", """
@@ -115,6 +123,7 @@ class BlankLifecycleIntegrationTest {
         assertThat(saved.get("operations")).hasSize(1);
         assertThat(saved.get("operations").get(0).get("source").asText()).isEqualTo("HUMAN");
         assertThat(saved.get("operations").get(0).get("executed").asBoolean()).isFalse();
+        assertThat(saved.get("version").asLong()).isEqualTo(1);
 
         JsonNode report = body(exchange(HttpMethod.POST,
                 URI.create("/blanks/" + blankId + "/verify"), "engineer", null), HttpStatus.OK);
@@ -152,6 +161,125 @@ class BlankLifecycleIntegrationTest {
         JsonNode archive = body(exchange(HttpMethod.GET, archiveUri, "engineer", null), HttpStatus.OK);
         assertThat(archive.isArray()).isTrue();
         assertThat(archive.findValuesAsText("id")).contains(String.valueOf(blankId));
+
+        assertThat(completed.get("version").asLong()).isGreaterThan(saved.get("version").asLong());
+        List<BlankStatusHistoryEntity> history =
+                statusHistoryRepository.findByBlankIdOrderByChangedAtAscIdAsc(blankId);
+        assertThat(history)
+                .extracting(h -> h.getFromStatus() + "->" + h.getToStatus() + ":" + h.getTransition())
+                .containsExactly(
+                        "DRAFT->UNDER_VERIFICATION:VERIFY_PASSED",
+                        "UNDER_VERIFICATION->ON_APPROVAL:SUBMIT",
+                        "ON_APPROVAL->APPROVED:APPROVE",
+                        "APPROVED->IN_EXECUTION:START_EXECUTION",
+                        "IN_EXECUTION->COMPLETED:COMPLETE");
+        assertThat(history)
+                .extracting(BlankStatusHistoryEntity::getChangedBy)
+                .containsExactly("engineer", "operator", "dispatcher", "operator", "operator");
+    }
+
+    @Test
+    void saveOperationsDistinguishesAuthorshipAndRejectsStaleVersion() throws Exception {
+        JsonNode task = body(exchange(HttpMethod.POST, URI.create("/tasks"), "operator", """
+                {"substationId": %d, "text": "Правки с авторством AI и HUMAN"}
+                """.formatted(pilotSubstationId)), HttpStatus.CREATED);
+        JsonNode draft = body(exchange(HttpMethod.POST,
+                URI.create("/tasks/" + task.get("id").asLong() + "/draft"), "operator", null),
+                HttpStatus.CREATED);
+        long blankId = draft.get("id").asLong();
+        assertThat(draft.get("version").asLong()).isZero();
+
+        JsonNode saved = body(exchange(HttpMethod.PUT,
+                URI.create("/blanks/" + blankId + "/operations"), "operator", """
+                        {
+                          "version": 0,
+                          "operations": [
+                            {
+                              "id": "op-ai",
+                              "type": "NOTIFY_DISPATCHER",
+                              "targetDeviceId": "dev:Ввод 1",
+                              "source": "AI",
+                              "note": "Черновик ИИ"
+                            },
+                            {
+                              "id": "op-human",
+                              "type": "NOTIFY_DISPATCHER",
+                              "targetDeviceId": "dev:Ввод 1",
+                              "source": "HUMAN",
+                              "note": "Правка оператора"
+                            }
+                          ]
+                        }
+                        """), HttpStatus.OK);
+        assertThat(saved.get("version").asLong()).isEqualTo(1);
+        assertThat(saved.get("operations")).hasSize(2);
+        assertThat(saved.get("operations").get(0).get("source").asText()).isEqualTo("AI");
+        assertThat(saved.get("operations").get(0).get("note").asText()).isEqualTo("Черновик ИИ");
+        assertThat(saved.get("operations").get(1).get("source").asText()).isEqualTo("HUMAN");
+        assertThat(saved.get("operations").get(1).get("note").asText()).isEqualTo("Правка оператора");
+
+        List<JsonNode> operationJson = jdbcTemplate.queryForList(
+                        "SELECT operation_json::text FROM blank_operations " +
+                                "WHERE blank_id = ? AND deleted_at IS NULL ORDER BY sequence_no",
+                        String.class, blankId)
+                .stream()
+                .map(text -> {
+                    try {
+                        return objectMapper.readTree(text);
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                })
+                .toList();
+        assertThat(operationJson).hasSize(2);
+        assertThat(operationJson.get(0).get("id").asText()).isEqualTo("op-ai");
+        assertThat(operationJson.get(0).get("type").asText()).isEqualTo("NOTIFY_DISPATCHER");
+        assertThat(operationJson.get(0).get("targetDeviceId").asText()).isEqualTo("dev:Ввод 1");
+        assertThat(operationJson.get(0).has("groundingId")).isTrue();
+        assertThat(operationJson.get(0).has("controlPlace")).isTrue();
+
+        ResponseEntity<String> stale = exchange(HttpMethod.PUT,
+                URI.create("/blanks/" + blankId + "/operations"), "operator", """
+                        {
+                          "version": 0,
+                          "operations": [
+                            {
+                              "id": "op-stale",
+                              "type": "NOTIFY_DISPATCHER",
+                              "targetDeviceId": "dev:Ввод 1",
+                              "source": "HUMAN"
+                            }
+                          ]
+                        }
+                        """);
+        assertThat(stale.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(stale.getHeaders().getContentType())
+                .matches(type -> type.isCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        JsonNode problem = objectMapper.readTree(stale.getBody());
+        assertThat(problem.get("status").asInt()).isEqualTo(409);
+        assertThat(problem.get("code").asText()).isEqualTo("VERSION_CONFLICT");
+
+        JsonNode unchanged = body(exchange(HttpMethod.GET,
+                URI.create("/blanks/" + blankId), "operator", null), HttpStatus.OK);
+        assertThat(unchanged.get("version").asLong()).isEqualTo(1);
+        assertThat(unchanged.get("operations")).hasSize(2);
+
+        JsonNode resaved = body(exchange(HttpMethod.PUT,
+                URI.create("/blanks/" + blankId + "/operations"), "operator", """
+                        {
+                          "version": 1,
+                          "operations": [
+                            {
+                              "id": "op-human-2",
+                              "type": "NOTIFY_DISPATCHER",
+                              "targetDeviceId": "dev:Ввод 1",
+                              "source": "HUMAN"
+                            }
+                          ]
+                        }
+                        """), HttpStatus.OK);
+        assertThat(resaved.get("version").asLong()).isEqualTo(2);
+        assertThat(resaved.get("operations")).hasSize(1);
     }
 
     @Test

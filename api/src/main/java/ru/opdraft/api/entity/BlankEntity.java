@@ -7,6 +7,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.SQLDelete;
 import org.hibernate.annotations.SQLRestriction;
@@ -60,6 +61,11 @@ public class BlankEntity extends AuditableEntity {
 
     @Column(name = "completed_at")
     private Instant completedAt;
+
+    /** Версия для оптимистичной блокировки; инкрементируется Hibernate при каждом изменении. */
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 
     protected BlankEntity() {
     }
@@ -173,5 +179,9 @@ public class BlankEntity extends AuditableEntity {
 
     public void setCompletedAt(Instant completedAt) {
         this.completedAt = completedAt;
+    }
+
+    public long getVersion() {
+        return version;
     }
 }
