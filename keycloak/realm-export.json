@@ -32,7 +32,25 @@
       "publicClient": false,
       "redirectUris": ["http://localhost:8080/*", "http://localhost:5173/*"],
       "webOrigins": ["http://localhost:8080", "http://localhost:5173"],
-      "authorizationServicesEnabled": false
+      "authorizationServicesEnabled": false,
+      "fullScopeAllowed": true,
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "usermodel.realmRoleMapping.rolePrefix": ""
+          }
+        }
+      ]
     }
   ]
 }

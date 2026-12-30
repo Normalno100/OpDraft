@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.cache.CacheManager;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -20,6 +21,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import ru.opdraft.api.dto.NetworkViewDto;
 import ru.opdraft.api.repository.SubstationRepository;
+import ru.opdraft.api.security.TestJwtConfiguration;
+import ru.opdraft.api.security.TestJwtSupport;
 import ru.opdraft.api.seed.SeedLoadResult;
 import ru.opdraft.api.seed.SubstationSeedLoader;
 import ru.opdraft.api.service.NetworkModelService;
@@ -37,11 +40,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Интеграционный тест {@code GET /network/{substationId}} на реальном HTTP-стеке,
- * PostgreSQL в Testcontainers и заглушке аутентификации.
+ * PostgreSQL в Testcontainers и подписанных тестовых JWT (realm-роли Keycloak).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "opdraft.seed.enabled=false")
 @Testcontainers
+@Import(TestJwtConfiguration.class)
 class NetworkModelReadIntegrationTest {
 
     private static final String SEED_LOCATION = "classpath:seeds/pilot-substation.yaml";
@@ -220,10 +224,9 @@ class NetworkModelReadIntegrationTest {
         assertThat(actual.isCompatibleWith(expected)).isTrue();
     }
 
-    private static HttpHeaders headers(String user, String roles) {
+    private static HttpHeaders headers(String user, String... roles) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Opdraft-User", user);
-        headers.set("X-Opdraft-Roles", roles);
+        headers.setBearerAuth(TestJwtSupport.token(user, roles));
         return headers;
     }
 }

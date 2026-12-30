@@ -43,6 +43,41 @@ class SchemaStructureIntegrationTest {
             "created_by", "created_at", "updated_at", "deleted_at");
 
     @Test
+    void blankEntitiesHaveVersionJsonbOperationsAndStatusHistory() {
+        List<String> tables = jdbc.queryForList(
+                "SELECT table_name FROM information_schema.tables " +
+                        "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'",
+                String.class);
+        assertThat(tables).contains("blanks", "blank_operations", "blank_status_history");
+
+        Map<String, Map<String, Object>> blankColumns = columnsOf("blanks");
+        assertThat(blankColumns.get("version")).isNotNull();
+        assertThat(blankColumns.get("version").get("data_type")).isEqualTo("bigint");
+        assertThat(blankColumns.get("version").get("is_nullable")).isEqualTo("NO");
+
+        Map<String, Map<String, Object>> operationColumns = columnsOf("blank_operations");
+        assertThat(operationColumns.get("operation_json")).isNotNull();
+        assertThat(operationColumns.get("operation_json").get("data_type")).isEqualTo("jsonb");
+        assertThat(operationColumns.get("operation_json").get("is_nullable")).isEqualTo("NO");
+        assertThat(operationColumns.get("source").get("is_nullable")).isEqualTo("NO");
+
+        Map<String, Map<String, Object>> historyColumns = columnsOf("blank_status_history");
+        assertThat(historyColumns.keySet()).containsAll(AUDIT_COLUMNS);
+        assertThat(historyColumns.keySet()).contains(
+                "blank_id", "from_status", "to_status", "transition",
+                "comment", "changed_by", "changed_at");
+
+        assertForeignKeys("blank_status_history", Map.of("blank_id", "blanks"));
+        List<String> historyIndexes = jdbc.queryForList(
+                "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() " +
+                        "AND tablename = 'blank_status_history' " +
+                        "AND indexname = 'idx_blank_status_history_blank_id'",
+                String.class);
+        assertThat(historyIndexes).hasSize(1);
+        assertThat(historyIndexes.get(0)).contains("blank_id", "changed_at");
+    }
+
+    @Test
     void flywayMigrationAppliesOnCleanDatabase() {
         Integer successful = jdbc.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE success = true", Integer.class);

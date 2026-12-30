@@ -3,6 +3,8 @@ package ru.opdraft.api.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -12,9 +14,10 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
-import ru.opdraft.api.security.StubKeycloakAuthenticationFilter;
+import ru.opdraft.api.security.CurrentActor;
+import ru.opdraft.api.security.KeycloakRealmRoleConverter;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -22,20 +25,30 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Заготовка RBAC. Чтение справочников доступно любому аутентифицированному
- * пользователю, чтение модели сети — роли OPERATOR и выше (OPERATOR,
- * DISPATCHER, ENGINEER, ADMIN), запись и правка — только ролям ENGINEER и ADMIN.
+ * RBAC через OIDC (Keycloak, realm {@code opdraft}) и OAuth2 Resource Server:
+ * access token проверяется по JWKS, realm-роли {@code OPERATOR},
+ * {@code DISPATCHER}, {@code ENGINEER}, {@code ADMIN} из claim
+ * {@code realm_access.roles} маппятся в Spring Security authorities
+ * {@code ROLE_*}.
  *
- * <p>Аутентификация пока подменена {@link StubKeycloakAuthenticationFilter};
- * после подключения Keycloak он заменяется на OAuth2 Resource Server.
+ * <p>Чтение справочников доступно любому аутентифицированному пользователю,
+ * чтение модели сети — ролям OPERATOR и выше, запись и правка справочников —
+ * только ENGINEER и ADMIN.
  */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    private static final Logger LOG = LoggerFactory.getLogger(SecurityConfig.class);
+
     private static final String ACTUATOR_HEALTH = "/actuator/health";
     private static final String ACTUATOR_INFO = "/actuator/info";
+    private static final String[] OPENAPI_PATHS = {
+            "/v3/api-docs/**",
+            "/swagger-ui/**",
+            "/swagger-ui.html"
+    };
     private static final String[] REFERENCE_PATHS = {
             "/substations/**",
             "/bays/**",
@@ -49,10 +62,17 @@ public class SecurityConfig {
     };
 
     @Bean
-    public SecurityFilterChain apiSecurityFilterChain(HttpSecurity http,
-                                                      ObjectMapper objectMapper) throws Exception {
-        StubKeycloakAuthenticationFilter stubKeycloakFilter = new StubKeycloakAuthenticationFilter();
+    public JwtAuthenticationConverter jwtAuthenticationConverter() {
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(new KeycloakRealmRoleConverter());
+        converter.setPrincipalClaimName("preferred_username");
+        return converter;
+    }
 
+    @Bean
+    public SecurityFilterChain apiSecurityFilterChain(HttpSecurity http,
+                                                      ObjectMapper objectMapper,
+                                                      JwtAuthenticationConverter jwtAuthenticationConverter) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -60,9 +80,23 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .addFilterBefore(stubKeycloakFilter, AnonymousAuthenticationFilter.class)
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
+                        .authenticationEntryPoint((request, response, authException) ->
+                                writeProblem(objectMapper, request, response,
+                                        HttpServletResponse.SC_UNAUTHORIZED,
+                                        "Unauthorized",
+                                        "Требуется аутентификация",
+                                        "UNAUTHORIZED"))
+                        .accessDeniedHandler((request, response, accessDeniedException) ->
+                                writeProblem(objectMapper, request, response,
+                                        HttpServletResponse.SC_FORBIDDEN,
+                                        "Forbidden",
+                                        "Недостаточно прав для выполнения операции",
+                                        "ACCESS_DENIED")))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(ACTUATOR_HEALTH, ACTUATOR_INFO).permitAll()
+                        .requestMatchers(OPENAPI_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/network/**").hasAnyRole(NETWORK_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, REFERENCE_PATHS).authenticated()
                         .requestMatchers(HttpMethod.POST, REFERENCE_PATHS)
@@ -98,6 +132,14 @@ public class SecurityConfig {
                                      String title,
                                      String detail,
                                      String code) throws IOException {
+        String user = CurrentActor.name();
+        if (status >= 500) {
+            LOG.error("HTTP {} {} -> {} code={} user={}",
+                    request.getMethod(), request.getRequestURI(), status, code, user);
+        } else {
+            LOG.warn("HTTP {} {} -> {} code={} user={}",
+                    request.getMethod(), request.getRequestURI(), status, code, user);
+        }
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());

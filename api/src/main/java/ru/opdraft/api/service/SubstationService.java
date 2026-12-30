@@ -23,9 +23,11 @@ import java.util.Locale;
 public class SubstationService {
 
     private final SubstationRepository repository;
+    private final AuditPublisher auditPublisher;
 
-    public SubstationService(SubstationRepository repository) {
+    public SubstationService(SubstationRepository repository, AuditPublisher auditPublisher) {
         this.repository = repository;
+        this.auditPublisher = auditPublisher;
     }
 
     public Page<SubstationDto> findAll(int page, int size, String name) {
@@ -44,7 +46,9 @@ public class SubstationService {
     public SubstationDto create(SubstationRequest request) {
         Substation substation = new Substation(request.name(), request.voltageKv(), request.description());
         substation.setCreatedBy(CurrentActor.name());
-        return toDto(repository.save(substation));
+        SubstationDto after = toDto(repository.save(substation));
+        auditPublisher.publish("SUBSTATION_CREATED", "SUBSTATION", after.id(), null, after);
+        return after;
     }
 
     @Transactional
@@ -52,10 +56,13 @@ public class SubstationService {
     public SubstationDto update(Long id, SubstationRequest request) {
         Substation substation = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Substation", id));
+        SubstationDto before = toDto(substation);
         substation.setName(request.name());
         substation.setVoltageKv(request.voltageKv());
         substation.setDescription(request.description());
-        return toDto(repository.save(substation));
+        SubstationDto after = toDto(repository.save(substation));
+        auditPublisher.publish("SUBSTATION_UPDATED", "SUBSTATION", id, before, after);
+        return after;
     }
 
     private static SubstationDto toDto(Substation substation) {

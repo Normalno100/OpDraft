@@ -26,10 +26,13 @@ public class BayService {
 
     private final BayRepository bayRepository;
     private final SubstationRepository substationRepository;
+    private final AuditPublisher auditPublisher;
 
-    public BayService(BayRepository bayRepository, SubstationRepository substationRepository) {
+    public BayService(BayRepository bayRepository, SubstationRepository substationRepository,
+                      AuditPublisher auditPublisher) {
         this.bayRepository = bayRepository;
         this.substationRepository = substationRepository;
+        this.auditPublisher = auditPublisher;
     }
 
     public Page<BayDto> findAll(int page, int size, Long substationId, String name) {
@@ -54,7 +57,9 @@ public class BayService {
                 .orElseThrow(() -> new ResourceNotFoundException("Substation", request.substationId()));
         Bay bay = new Bay(substation, request.name(), request.voltageKv());
         bay.setCreatedBy(CurrentActor.name());
-        return toDto(bayRepository.save(bay));
+        BayDto after = toDto(bayRepository.save(bay));
+        auditPublisher.publish("BAY_CREATED", "BAY", after.id(), null, after);
+        return after;
     }
 
     @Transactional
@@ -62,12 +67,15 @@ public class BayService {
     public BayDto update(Long id, BayRequest request) {
         Bay bay = bayRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bay", id));
+        BayDto before = toDto(bay);
         Substation substation = substationRepository.findById(request.substationId())
                 .orElseThrow(() -> new ResourceNotFoundException("Substation", request.substationId()));
         bay.setSubstation(substation);
         bay.setName(request.name());
         bay.setVoltageKv(request.voltageKv());
-        return toDto(bayRepository.save(bay));
+        BayDto after = toDto(bayRepository.save(bay));
+        auditPublisher.publish("BAY_UPDATED", "BAY", id, before, after);
+        return after;
     }
 
     private static BayDto toDto(Bay bay) {

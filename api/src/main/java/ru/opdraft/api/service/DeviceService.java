@@ -36,13 +36,16 @@ public class DeviceService {
     private final DeviceRepository deviceRepository;
     private final BayRepository bayRepository;
     private final ObjectMapper objectMapper;
+    private final AuditPublisher auditPublisher;
 
     public DeviceService(DeviceRepository deviceRepository,
                          BayRepository bayRepository,
-                         ObjectMapper objectMapper) {
+                         ObjectMapper objectMapper,
+                         AuditPublisher auditPublisher) {
         this.deviceRepository = deviceRepository;
         this.bayRepository = bayRepository;
         this.objectMapper = objectMapper;
+        this.auditPublisher = auditPublisher;
     }
 
     public Page<DeviceDto> findAll(int page, int size, Long substationId, Long bayId, String name) {
@@ -75,7 +78,9 @@ public class DeviceService {
         Device device = new Device(bay, request.name(), request.type());
         applyEditableFields(device, request);
         device.setCreatedBy(CurrentActor.name());
-        return toDto(deviceRepository.save(device));
+        DeviceDto after = toDto(deviceRepository.save(device));
+        auditPublisher.publish("DEVICE_CREATED", "DEVICE", after.id(), null, after);
+        return after;
     }
 
     @Transactional
@@ -83,13 +88,16 @@ public class DeviceService {
     public DeviceDto update(Long id, DeviceRequest request) {
         Device device = deviceRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Device", id));
+        DeviceDto before = toDto(device);
         Bay bay = bayRepository.findById(request.bayId())
                 .orElseThrow(() -> new ResourceNotFoundException("Bay", request.bayId()));
         device.setBay(bay);
         device.setName(request.name());
         device.setType(request.type());
         applyEditableFields(device, request);
-        return toDto(deviceRepository.save(device));
+        DeviceDto after = toDto(deviceRepository.save(device));
+        auditPublisher.publish("DEVICE_UPDATED", "DEVICE", id, before, after);
+        return after;
     }
 
     private void applyEditableFields(Device device, DeviceRequest request) {
