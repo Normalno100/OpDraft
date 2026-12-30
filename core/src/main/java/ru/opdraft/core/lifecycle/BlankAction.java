@@ -9,6 +9,7 @@ public enum BlankAction {
     SUBMIT_FAILED,
     APPROVE,
     REJECT,
+    CANCEL,
     START_EXECUTION,
     COMPLETE
 }

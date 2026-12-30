@@ -246,7 +246,7 @@ export interface paths {
         get?: never;
         /**
          * Сохранить операции бланка
-         * @description Заменяет последовательность операций с различением авторства AI/HUMAN; сбрасывает предыдущий отчёт верификатора и переводит бланк в `DRAFT`. Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
+         * @description Заменяет последовательность операций с различением авторства AI/HUMAN; сбрасывает предыдущий отчёт верификатора и переводит бланк в `DRAFT`. Увеличивает версию бланка; при переданной устаревшей версии возвращает 409 `VERSION_CONFLICT`. Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
          */
         put: operations["saveBlankOperations"];
         post?: never;
@@ -310,6 +310,26 @@ export interface paths {
          * @description Отклоняет бланк в статусе `ON_APPROVAL` с указанием причины и переводит его в `NEEDS_CORRECTION`. Доступ — `DISPATCHER`, `ADMIN`.
          */
         post: operations["rejectBlank"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/blanks/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отменить бланк заявителем
+         * @description Отзывает бланк в статусе `ON_APPROVAL` и возвращает его в `DRAFT`. Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
+         */
+        post: operations["cancelBlank"];
         delete?: never;
         options?: never;
         head?: never;
@@ -556,6 +576,11 @@ export interface components {
         };
         /** @description Запрос на сохранение операций бланка (правки человека или ИИ). */
         SaveOperationsRequest: {
+            /**
+             * Format: int64
+             * @description Ожидаемая версия бланка для оптимистичной блокировки. При несовпадении с текущей версией возвращается 409 `VERSION_CONFLICT`.
+             */
+            version?: number | null;
             operations: components["schemas"]["BlankOperationRequest"][];
         };
         /** @description Операция бланка с отметкой авторства и исполнения. */
@@ -609,6 +634,11 @@ export interface components {
             substationId: number;
             /** @enum {string} */
             status: "DRAFT" | "UNDER_VERIFICATION" | "NEEDS_CORRECTION" | "ON_APPROVAL" | "APPROVED" | "IN_EXECUTION" | "COMPLETED";
+            /**
+             * Format: int64
+             * @description Версия бланка для оптимистичной блокировки (растёт при каждом изменении).
+             */
+            version: number;
             operations: components["schemas"]["BlankOperationDto"][];
             verification?: components["schemas"]["VerificationReportDto"];
             requiresManualEdit: boolean;
@@ -620,6 +650,10 @@ export interface components {
         };
         /** @description Запрос на отправку бланка на согласование. */
         SubmitBlankRequest: {
+            comment?: string | null;
+        };
+        /** @description Запрос на отмену (отзыв) бланка заявителем. */
+        CancelBlankRequest: {
             comment?: string | null;
         };
         /** @description Запрос на утверждение бланка с электронной подписью. */
@@ -1267,7 +1301,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description Операция недоступна в текущем статусе бланка (`code=BLANK_NOT_EDITABLE`). */
+            /** @description Операция недоступна в текущем статусе бланка (`code=BLANK_NOT_EDITABLE`) либо устарела версия бланка (`code=VERSION_CONFLICT`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1359,6 +1393,38 @@ export interface operations {
         };
         responses: {
             /** @description Бланк отклонён. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlankDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cancelBlank: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Числовой идентификатор ресурса. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CancelBlankRequest"];
+            };
+        };
+        responses: {
+            /** @description Бланк отменён заявителем. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.opdraft.api.dto.ApproveBlankRequest;
 import ru.opdraft.api.dto.BlankDto;
+import ru.opdraft.api.dto.CancelBlankRequest;
 import ru.opdraft.api.dto.ExecutionUpdateRequest;
 import ru.opdraft.api.dto.RejectBlankRequest;
 import ru.opdraft.api.dto.SaveOperationsRequest;
@@ -94,6 +95,17 @@ public class BlankController {
     public BlankDto reject(@PathVariable("id") Long id,
                            @Valid @RequestBody RejectBlankRequest request) {
         return service.reject(id, request);
+    }
+
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('OPERATOR', 'ENGINEER', 'ADMIN')")
+    @Operation(operationId = "cancelBlank",
+            summary = "Отменить бланк заявителем",
+            description = "Отзывает бланк, отправленный на согласование, "
+                    + "и возвращает его в статус DRAFT.")
+    public BlankDto cancel(@PathVariable("id") Long id,
+                           @Valid @RequestBody(required = false) CancelBlankRequest request) {
+        return service.cancel(id, request);
     }
 
     @PatchMapping("/{id}/execution")

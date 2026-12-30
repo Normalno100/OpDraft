@@ -43,6 +43,7 @@ class BlankStatusMachineTest {
             edge(BlankStatus.UNDER_VERIFICATION, BlankAction.SUBMIT_FAILED, BlankStatus.NEEDS_CORRECTION, EDITORS),
             edge(BlankStatus.ON_APPROVAL, BlankAction.APPROVE, BlankStatus.APPROVED, APPROVERS),
             edge(BlankStatus.ON_APPROVAL, BlankAction.REJECT, BlankStatus.NEEDS_CORRECTION, APPROVERS),
+            edge(BlankStatus.ON_APPROVAL, BlankAction.CANCEL, BlankStatus.DRAFT, EDITORS),
             edge(BlankStatus.APPROVED, BlankAction.START_EXECUTION, BlankStatus.IN_EXECUTION, EXECUTORS),
             edge(BlankStatus.IN_EXECUTION, BlankAction.COMPLETE, BlankStatus.COMPLETED, EXECUTORS)
     );

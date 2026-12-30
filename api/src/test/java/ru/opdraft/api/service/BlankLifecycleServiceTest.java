@@ -196,7 +196,7 @@ class BlankLifecycleServiceTest {
             case DRAFT -> assertThat(outgoing).hasSize(4);
             case UNDER_VERIFICATION -> assertThat(outgoing).hasSize(4);
             case NEEDS_CORRECTION -> assertThat(outgoing).hasSize(3);
-            case ON_APPROVAL -> assertThat(outgoing).hasSize(2);
+            case ON_APPROVAL -> assertThat(outgoing).hasSize(3);
             case APPROVED -> assertThat(outgoing).hasSize(1);
             case IN_EXECUTION -> assertThat(outgoing).hasSize(1);
             case COMPLETED -> assertThat(outgoing).isEmpty();

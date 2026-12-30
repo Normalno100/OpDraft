@@ -612,6 +612,39 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /blanks/{id}/cancel:
+    post:
+      tags: [Blanks]
+      operationId: cancelBlank
+      summary: Отменить бланк заявителем
+      description: >
+        Отзывает бланк в статусе `ON_APPROVAL` и возвращает его в `DRAFT`.
+        Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelBlankRequest"
+      responses:
+        "200":
+          description: Бланк отменён заявителем.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlankDto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /blanks/{id}/execution:
     patch:
       tags: [Blanks]
@@ -1277,6 +1310,14 @@ components:
     SubmitBlankRequest:
       type: object
       description: Запрос на отправку бланка на согласование.
+      properties:
+        comment:
+          type: string
+          maxLength: 2000
+          nullable: true
+    CancelBlankRequest:
+      type: object
+      description: Запрос на отмену (отзыв) бланка заявителем.
       properties:
         comment:
           type: string

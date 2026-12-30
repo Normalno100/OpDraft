@@ -122,6 +122,10 @@ public final class BlankStatusMachine {
         add(edges, new Transition(BlankStatus.ON_APPROVAL, BlankStatus.NEEDS_CORRECTION,
                 BlankAction.REJECT, APPROVERS));
 
+        // Отмена (отзыв) заявителем до утверждения: бланк возвращается в черновик.
+        add(edges, new Transition(BlankStatus.ON_APPROVAL, BlankStatus.DRAFT,
+                BlankAction.CANCEL, EDITORS));
+
         // Исполнение утверждённого бланка.
         add(edges, new Transition(BlankStatus.APPROVED, BlankStatus.IN_EXECUTION,
                 BlankAction.START_EXECUTION, EXECUTORS));

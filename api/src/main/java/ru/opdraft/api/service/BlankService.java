@@ -11,6 +11,7 @@ import ru.opdraft.api.dto.ApproveBlankRequest;
 import ru.opdraft.api.dto.BlankDto;
 import ru.opdraft.api.dto.BlankOperationDto;
 import ru.opdraft.api.dto.BlankOperationRequest;
+import ru.opdraft.api.dto.CancelBlankRequest;
 import ru.opdraft.api.dto.DeviceStateChangeDto;
 import ru.opdraft.api.dto.ExecutionUpdateRequest;
 import ru.opdraft.api.dto.RejectBlankRequest;
@@ -269,6 +270,22 @@ public class BlankService {
         blankRepository.saveAndFlush(blank);
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_REJECTED", "BLANK", id, before, after);
+        return after;
+    }
+
+    @Transactional
+    public BlankDto cancel(Long id, CancelBlankRequest request) {
+        BlankEntity blank = load(id);
+        BlankDto before = toDto(blank);
+        String comment = request == null || request.comment() == null || request.comment().isBlank()
+                ? "Бланк отменён заявителем"
+                : request.comment();
+        lifecycleService.transition(blank, BlankAction.CANCEL, comment);
+        blank.setSubmittedAt(null);
+        blank.setRejectionReason(null);
+        blankRepository.saveAndFlush(blank);
+        BlankDto after = toDto(blank);
+        auditPublisher.publish("BLANK_CANCELLED", "BLANK", id, before, after);
         return after;
     }
 
