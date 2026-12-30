@@ -31,6 +31,7 @@ import ru.opdraft.api.repository.SubstationRepository;
 import ru.opdraft.api.security.TestJwtConfiguration;
 import ru.opdraft.api.security.TestJwtSupport;
 import ru.opdraft.api.seed.SubstationSeedLoader;
+import ru.opdraft.api.verifier.BlockingRuleLoader;
 
 import java.net.URI;
 import java.util.List;
@@ -78,6 +79,8 @@ class BlankLifecycleIntegrationTest {
     private BlankStatusHistoryRepository statusHistoryRepository;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private BlockingRuleLoader blockingRuleLoader;
 
     private Long pilotSubstationId;
 
@@ -146,6 +149,11 @@ class BlankLifecycleIntegrationTest {
                         {"comment": "Согласовано", "signature": "test-signature"}
                         """), HttpStatus.OK);
         assertThat(approved.get("status").asText()).isEqualTo("APPROVED");
+        var approvalRow = jdbcTemplate.queryForMap(
+                "SELECT signature, approved_by, approved_at FROM blanks WHERE id = ?", blankId);
+        assertThat(approvalRow.get("signature")).isEqualTo("test-signature");
+        assertThat(approvalRow.get("approved_by")).isEqualTo("dispatcher");
+        assertThat(approvalRow.get("approved_at")).isNotNull();
 
         JsonNode completed = body(exchange(HttpMethod.PATCH,
                 URI.create("/blanks/" + blankId + "/execution"), "operator", """
@@ -326,6 +334,181 @@ class BlankLifecycleIntegrationTest {
     }
 
     @Test
+    void rejectReturnsBlankToCorrectionAndAllowsResubmission() throws Exception {
+        JsonNode task = body(exchange(HttpMethod.POST, URI.create("/tasks"), "operator", """
+                {"substationId": %d, "text": "Отклонение и повторная отправка"}
+                """.formatted(pilotSubstationId)), HttpStatus.CREATED);
+        JsonNode draft = body(exchange(HttpMethod.POST,
+                URI.create("/tasks/" + task.get("id").asLong() + "/draft"), "operator", null),
+                HttpStatus.CREATED);
+        long blankId = draft.get("id").asLong();
+
+        body(exchange(HttpMethod.PUT,
+                URI.create("/blanks/" + blankId + "/operations"), "operator", """
+                        {
+                          "operations": [
+                            {
+                              "id": "reject-op-1",
+                              "type": "NOTIFY_DISPATCHER",
+                              "targetDeviceId": "dev:Ввод 1",
+                              "source": "HUMAN"
+                            }
+                          ]
+                        }
+                        """), HttpStatus.OK);
+        JsonNode submitted = body(exchange(HttpMethod.POST,
+                URI.create("/blanks/" + blankId + "/submit"), "operator", "{}"), HttpStatus.OK);
+        assertThat(submitted.get("status").asText()).isEqualTo("ON_APPROVAL");
+
+        JsonNode rejected = body(exchange(HttpMethod.POST,
+                URI.create("/blanks/" + blankId + "/reject"), "dispatcher", """
+                        {"reason": "Не указана проверка отсутствия напряжения"}
+                        """), HttpStatus.OK);
+        assertThat(rejected.get("status").asText()).isEqualTo("NEEDS_CORRECTION");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT rejection_reason FROM blanks WHERE id = ?", String.class, blankId))
+                .isEqualTo("Не указана проверка отсутствия напряжения");
+
+        List<BlankStatusHistoryEntity> history =
+                statusHistoryRepository.findByBlankIdOrderByChangedAtAscIdAsc(blankId);
+        assertThat(history)
+                .extracting(h -> h.getFromStatus() + "->" + h.getToStatus() + ":" + h.getTransition())
+                .contains("DRAFT->ON_APPROVAL:SUBMIT", "ON_APPROVAL->NEEDS_CORRECTION:REJECT");
+        assertThat(history)
+                .filteredOn(h -> "REJECT".equals(h.getTransition()))
+                .singleElement()
+                .satisfies(h -> {
+                    assertThat(h.getChangedBy()).isEqualTo("dispatcher");
+                    assertThat(h.getComment()).isEqualTo("Не указана проверка отсутствия напряжения");
+                });
+
+        body(exchange(HttpMethod.PUT, URI.create("/blanks/" + blankId + "/operations"), "operator", """
+                {
+                  "operations": [
+                    {
+                      "id": "reject-op-1",
+                      "type": "NOTIFY_DISPATCHER",
+                      "targetDeviceId": "dev:Ввод 1",
+                      "source": "HUMAN",
+                      "note": "Исправлено после отклонения"
+                    }
+                  ]
+                }
+                """), HttpStatus.OK);
+        JsonNode resubmitted = body(exchange(HttpMethod.POST,
+                URI.create("/blanks/" + blankId + "/submit"), "operator", "{}"), HttpStatus.OK);
+        assertThat(resubmitted.get("status").asText()).isEqualTo("ON_APPROVAL");
+        JsonNode reapproved = body(exchange(HttpMethod.POST,
+                URI.create("/blanks/" + blankId + "/approve"), "dispatcher", """
+                        {"comment": "Согласовано повторно", "signature": "test-signature-2"}
+                        """), HttpStatus.OK);
+        assertThat(reapproved.get("status").asText()).isEqualTo("APPROVED");
+
+        assertThat(auditEventRepository.findByEntityTypeAndEntityIdOrderByTimestampAsc("BLANK", blankId))
+                .extracting(AuditEvent::getAction)
+                .contains("BLANK_SUBMITTED", "BLANK_REJECTED", "BLANK_APPROVED");
+    }
+
+    @Test
+    void approveRequiresElectronicSignature() throws Exception {
+        JsonNode task = body(exchange(HttpMethod.POST, URI.create("/tasks"), "operator", """
+                {"substationId": %d, "text": "Утверждение без ЭП"}
+                """.formatted(pilotSubstationId)), HttpStatus.CREATED);
+        JsonNode draft = body(exchange(HttpMethod.POST,
+                URI.create("/tasks/" + task.get("id").asLong() + "/draft"), "operator", null),
+                HttpStatus.CREATED);
+        long blankId = draft.get("id").asLong();
+        exchange(HttpMethod.PUT, URI.create("/blanks/" + blankId + "/operations"), "operator", """
+                {
+                  "operations": [
+                    {
+                      "id": "sign-op-1",
+                      "type": "NOTIFY_DISPATCHER",
+                      "targetDeviceId": "dev:Ввод 1",
+                      "source": "HUMAN"
+                    }
+                  ]
+                }
+                """);
+        body(exchange(HttpMethod.POST, URI.create("/blanks/" + blankId + "/submit"), "operator", "{}"),
+                HttpStatus.OK);
+
+        for (String payload : List.of("{}", "{\"signature\": \"   \"}")) {
+            ResponseEntity<String> response = exchange(HttpMethod.POST,
+                    URI.create("/blanks/" + blankId + "/approve"), "dispatcher", payload);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertProblem(response, "VALIDATION_ERROR");
+        }
+        JsonNode unchanged = body(exchange(HttpMethod.GET,
+                URI.create("/blanks/" + blankId), "dispatcher", null), HttpStatus.OK);
+        assertThat(unchanged.get("status").asText()).isEqualTo("ON_APPROVAL");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT signature FROM blanks WHERE id = ?", String.class, blankId)).isNull();
+    }
+
+    @Test
+    void submitAllowsWarningIssuesButBlocksErrors() throws Exception {
+        String ruleCode = "TEST-WARN-SUBMIT-001";
+        jdbcTemplate.update("""
+                INSERT INTO blocking_rules
+                    (code, description, predicate_json, severity, normative_ref, created_by)
+                VALUES (?, ?, ?::jsonb, 'WARNING', ?, 'test')
+                ON CONFLICT (code) DO UPDATE SET
+                    predicate_json = EXCLUDED.predicate_json,
+                    severity = EXCLUDED.severity,
+                    enabled = true,
+                    deleted_at = NULL,
+                    updated_at = now()
+                """,
+                ruleCode,
+                "Предупреждение для проверки submit",
+                """
+                {"schemaVersion": 1, "mode": "FORBID",
+                 "operationTypes": ["NOTIFY_DISPATCHER"],
+                 "condition": {"fact": "target.id", "equals": "dev:Ввод 1"}}
+                """,
+                "Тестовый норматив");
+        blockingRuleLoader.invalidate();
+        try {
+            JsonNode task = body(exchange(HttpMethod.POST, URI.create("/tasks"), "operator", """
+                    {"substationId": %d, "text": "Отправка с предупреждением"}
+                    """.formatted(pilotSubstationId)), HttpStatus.CREATED);
+            JsonNode draft = body(exchange(HttpMethod.POST,
+                    URI.create("/tasks/" + task.get("id").asLong() + "/draft"), "operator", null),
+                    HttpStatus.CREATED);
+            long blankId = draft.get("id").asLong();
+            exchange(HttpMethod.PUT, URI.create("/blanks/" + blankId + "/operations"), "operator", """
+                    {
+                      "operations": [
+                        {
+                          "id": "warn-op-1",
+                          "type": "NOTIFY_DISPATCHER",
+                          "targetDeviceId": "dev:Ввод 1",
+                          "source": "HUMAN"
+                        }
+                      ]
+                    }
+                    """);
+
+            JsonNode submitted = body(exchange(HttpMethod.POST,
+                    URI.create("/blanks/" + blankId + "/submit"), "operator", "{}"), HttpStatus.OK);
+            assertThat(submitted.get("status").asText()).isEqualTo("ON_APPROVAL");
+            JsonNode loaded = body(exchange(HttpMethod.GET,
+                    URI.create("/blanks/" + blankId), "operator", null), HttpStatus.OK);
+            assertThat(loaded.get("verification").get("issues")).hasSize(1);
+            assertThat(loaded.get("verification").get("issues").get(0).get("severity").asText())
+                    .isEqualTo("WARNING");
+            assertThat(loaded.get("verification").get("issues").get(0).get("ruleId").asText())
+                    .isEqualTo(ruleCode);
+        } finally {
+            jdbcTemplate.update(
+                    "UPDATE blocking_rules SET enabled = false, deleted_at = now(), updated_at = now() " +
+                            "WHERE code = ?", ruleCode);
+            blockingRuleLoader.invalidate();
+        }
+    }
+
+    @Test
     void blankMutationsLeaveAuditRecordsWithBeforeAndAfter() throws Exception {
         JsonNode task = body(exchange(HttpMethod.POST, URI.create("/tasks"), "operator", """
                 {"substationId": %d, "text": "Аудит мутаций бланка"}
@@ -433,6 +616,21 @@ class BlankLifecycleIntegrationTest {
                         """);
         assertThat(forbidden.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertProblem(forbidden, "ACCESS_DENIED");
+
+        ResponseEntity<String> dispatcherSubmit = exchange(HttpMethod.POST,
+                URI.create("/blanks/1/submit"), "dispatcher", "{}");
+        assertThat(dispatcherSubmit.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertProblem(dispatcherSubmit, "ACCESS_DENIED");
+
+        ResponseEntity<String> operatorReject = exchange(HttpMethod.POST,
+                URI.create("/blanks/1/reject"), "operator", "{\"reason\":\"Запрещено\"}");
+        assertThat(operatorReject.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertProblem(operatorReject, "ACCESS_DENIED");
+
+        ResponseEntity<String> engineerApprove = exchange(HttpMethod.POST,
+                URI.create("/blanks/1/approve"), "engineer", "{\"signature\":\"sig\"}");
+        assertThat(engineerApprove.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertProblem(engineerApprove, "ACCESS_DENIED");
 
         ResponseEntity<String> forbiddenTask = exchange(HttpMethod.POST,
                 URI.create("/tasks"), "guest", """

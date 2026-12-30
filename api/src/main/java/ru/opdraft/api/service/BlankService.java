@@ -36,6 +36,7 @@ import ru.opdraft.core.model.DeviceState;
 import ru.opdraft.core.model.NetworkModel;
 import ru.opdraft.core.model.Operation;
 import ru.opdraft.core.model.OperationType;
+import ru.opdraft.core.verifier.RuleSeverity;
 import ru.opdraft.core.verifier.SwitchingVerifier;
 import ru.opdraft.core.verifier.VerificationIssue;
 import ru.opdraft.core.verifier.VerificationReport;
@@ -204,7 +205,10 @@ public class BlankService {
                     List.of(Map.of("field", "operations", "message", "Добавьте хотя бы одну операцию")));
         }
         VerificationOutcome outcome = runVerification(blank, operations);
-        if (!outcome.report().valid()) {
+        List<VerificationIssueDto> blockingErrors = outcome.report().issues().stream()
+                .filter(issue -> issue.severity() == RuleSeverity.ERROR)
+                .toList();
+        if (!blockingErrors.isEmpty()) {
             if (!BlankStatus.NEEDS_CORRECTION.name().equals(blank.getStatus())) {
                 lifecycleService.transition(blank, BlankAction.SUBMIT_FAILED,
                         "Верификация не пройдена при отправке");
@@ -212,7 +216,7 @@ public class BlankService {
             blank.setVerificationReportJson(outcome.json());
             blankRepository.saveAndFlush(blank);
             auditPublisher.publish("BLANK_SUBMIT_FAILED", "BLANK", id, before, toDto(blank));
-            List<Map<String, Object>> errors = outcome.report().issues().stream()
+            List<Map<String, Object>> errors = blockingErrors.stream()
                     .map(issue -> Map.<String, Object>of(
                             "field", issue.operationId(),
                             "message", issue.message()))
@@ -231,16 +235,22 @@ public class BlankService {
 
     @Transactional
     public BlankDto approve(Long id, ApproveBlankRequest request) {
+        // Заглушка ЭП до интеграции с провайдером (S11): принимаем непустую
+        // строку подписи и сохраняем её вместе с реквизитами утверждения.
+        if (request == null || request.signature() == null || request.signature().isBlank()) {
+            throw DomainException.badRequest("SIGNATURE_REQUIRED",
+                    "Электронная подпись обязательна для утверждения бланка");
+        }
         BlankEntity blank = load(id);
         BlankDto before = toDto(blank);
-        blank.setSignature(request.signature());
-        blank.setApprovedBy(CurrentActor.name());
-        blank.setApprovedAt(Instant.now());
-        blank.setRejectionReason(null);
         lifecycleService.transition(blank, BlankAction.APPROVE,
                 request.comment() == null || request.comment().isBlank()
                         ? "Бланк утверждён с ЭП"
                         : request.comment());
+        blank.setSignature(request.signature());
+        blank.setApprovedBy(CurrentActor.name());
+        blank.setApprovedAt(Instant.now());
+        blank.setRejectionReason(null);
         blankRepository.saveAndFlush(blank);
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_APPROVED", "BLANK", id, before, after);
@@ -251,11 +261,11 @@ public class BlankService {
     public BlankDto reject(Long id, RejectBlankRequest request) {
         BlankEntity blank = load(id);
         BlankDto before = toDto(blank);
+        lifecycleService.transition(blank, BlankAction.REJECT, request.reason());
         blank.setRejectionReason(request.reason());
         blank.setSignature(null);
         blank.setApprovedBy(null);
         blank.setApprovedAt(null);
-        lifecycleService.transition(blank, BlankAction.REJECT, request.reason());
         blankRepository.saveAndFlush(blank);
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_REJECTED", "BLANK", id, before, after);
