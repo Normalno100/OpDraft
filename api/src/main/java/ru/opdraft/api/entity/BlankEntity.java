@@ -11,6 +11,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.SQLDelete;
 import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.type.SqlTypes;
+import ru.opdraft.api.service.BlankLifecycleService;
+import ru.opdraft.core.model.BlankStatus;
 
 import java.time.Instant;
 
@@ -92,8 +94,21 @@ public class BlankEntity extends AuditableEntity {
         return status;
     }
 
-    public void setStatus(String status) {
-        this.status = status;
+    /**
+     * Единственная точка мутации статуса сущности. Публичного сеттера нет:
+     * авторизацию перехода и запись в аудит выполняет
+     * {@link BlankLifecycleService}, который передаёт свой capability-токен.
+     */
+    public void applyLifecycleTransition(BlankStatus newStatus,
+                                         BlankLifecycleService.TransitionAuthorization authorization) {
+        if (authorization == null) {
+            throw new IllegalStateException(
+                    "Прямое изменение статуса бланка запрещено: переход только через BlankLifecycleService");
+        }
+        if (newStatus == null) {
+            throw new IllegalArgumentException("Новый статус бланка не может быть null");
+        }
+        this.status = newStatus.name();
     }
 
     public boolean isRequiresManualEdit() {

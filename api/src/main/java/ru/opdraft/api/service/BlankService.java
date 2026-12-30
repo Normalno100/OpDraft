@@ -28,6 +28,7 @@ import ru.opdraft.api.repository.BlankRepository;
 import ru.opdraft.api.repository.SubstationRepository;
 import ru.opdraft.api.security.CurrentActor;
 import ru.opdraft.api.verifier.BlockingRuleLoader;
+import ru.opdraft.core.lifecycle.BlankAction;
 import ru.opdraft.core.model.BlankStatus;
 import ru.opdraft.core.model.ControlPlace;
 import ru.opdraft.core.model.Device;
@@ -44,7 +45,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -60,6 +60,7 @@ public class BlankService {
     private final NetworkModelService networkModelService;
     private final BlockingRuleLoader blockingRuleLoader;
     private final AuditPublisher auditPublisher;
+    private final BlankLifecycleService lifecycleService;
     private final ObjectMapper objectMapper;
     private final SwitchingVerifier verifier = new SwitchingVerifier();
 
@@ -69,6 +70,7 @@ public class BlankService {
                         NetworkModelService networkModelService,
                         BlockingRuleLoader blockingRuleLoader,
                         AuditPublisher auditPublisher,
+                        BlankLifecycleService lifecycleService,
                         ObjectMapper objectMapper) {
         this.blankRepository = blankRepository;
         this.operationRepository = operationRepository;
@@ -76,6 +78,7 @@ public class BlankService {
         this.networkModelService = networkModelService;
         this.blockingRuleLoader = blockingRuleLoader;
         this.auditPublisher = auditPublisher;
+        this.lifecycleService = lifecycleService;
         this.objectMapper = objectMapper;
     }
 
@@ -149,7 +152,9 @@ public class BlankService {
 
         blank.setVerificationReportJson(null);
         blank.setRequiresManualEdit(false);
-        setStatus(blank, BlankStatus.DRAFT, "Операции бланка сохранены");
+        if (!BlankStatus.DRAFT.name().equals(blank.getStatus())) {
+            lifecycleService.transition(blank, BlankAction.SAVE_OPERATIONS, "Операции бланка сохранены");
+        }
         blankRepository.save(blank);
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_OPERATIONS_SAVED", "BLANK", id, before, after);
@@ -166,7 +171,12 @@ public class BlankService {
         BlankStatus newStatus = outcome.report().valid()
                 ? BlankStatus.UNDER_VERIFICATION
                 : BlankStatus.NEEDS_CORRECTION;
-        setStatus(blank, newStatus, "Верификация выполнена");
+        if (!newStatus.name().equals(blank.getStatus())) {
+            BlankAction action = outcome.report().valid()
+                    ? BlankAction.VERIFY_PASSED
+                    : BlankAction.VERIFY_FAILED;
+            lifecycleService.transition(blank, action, "Верификация выполнена");
+        }
         blank.setVerificationReportJson(outcome.json());
         blankRepository.save(blank);
         auditPublisher.publish("BLANK_VERIFIED", "BLANK", id, before, toDto(blank));
@@ -186,9 +196,12 @@ public class BlankService {
                     List.of(Map.of("field", "operations", "message", "Добавьте хотя бы одну операцию")));
         }
         VerificationOutcome outcome = runVerification(blank, operations);
-        blank.setVerificationReportJson(outcome.json());
         if (!outcome.report().valid()) {
-            setStatus(blank, BlankStatus.NEEDS_CORRECTION, "Верификация не пройдена при отправке");
+            if (!BlankStatus.NEEDS_CORRECTION.name().equals(blank.getStatus())) {
+                lifecycleService.transition(blank, BlankAction.SUBMIT_FAILED,
+                        "Верификация не пройдена при отправке");
+            }
+            blank.setVerificationReportJson(outcome.json());
             blankRepository.save(blank);
             auditPublisher.publish("BLANK_SUBMIT_FAILED", "BLANK", id, before, toDto(blank));
             List<Map<String, Object>> errors = outcome.report().issues().stream()
@@ -198,8 +211,9 @@ public class BlankService {
                     .toList();
             throw DomainException.verificationFailed("Бланк содержит замечания верификатора", errors);
         }
+        blank.setVerificationReportJson(outcome.json());
         blank.setSubmittedAt(Instant.now());
-        setStatus(blank, BlankStatus.ON_APPROVAL,
+        lifecycleService.transition(blank, BlankAction.SUBMIT,
                 request == null ? null : request.comment());
         blankRepository.save(blank);
         BlankDto after = toDto(blank);
@@ -210,13 +224,12 @@ public class BlankService {
     @Transactional
     public BlankDto approve(Long id, ApproveBlankRequest request) {
         BlankEntity blank = load(id);
-        requireStatusIn(blank, "INVALID_STATUS", BlankStatus.ON_APPROVAL);
         BlankDto before = toDto(blank);
         blank.setSignature(request.signature());
         blank.setApprovedBy(CurrentActor.name());
         blank.setApprovedAt(Instant.now());
         blank.setRejectionReason(null);
-        setStatus(blank, BlankStatus.APPROVED,
+        lifecycleService.transition(blank, BlankAction.APPROVE,
                 request.comment() == null || request.comment().isBlank()
                         ? "Бланк утверждён с ЭП"
                         : request.comment());
@@ -229,13 +242,12 @@ public class BlankService {
     @Transactional
     public BlankDto reject(Long id, RejectBlankRequest request) {
         BlankEntity blank = load(id);
-        requireStatusIn(blank, "INVALID_STATUS", BlankStatus.ON_APPROVAL);
         BlankDto before = toDto(blank);
         blank.setRejectionReason(request.reason());
         blank.setSignature(null);
         blank.setApprovedBy(null);
         blank.setApprovedAt(null);
-        setStatus(blank, BlankStatus.NEEDS_CORRECTION, request.reason());
+        lifecycleService.transition(blank, BlankAction.REJECT, request.reason());
         blankRepository.save(blank);
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_REJECTED", "BLANK", id, before, after);
@@ -269,11 +281,13 @@ public class BlankService {
 
         List<BlankOperationEntity> updated = operationRepository.findByBlankIdOrderBySequenceNoAsc(id);
         boolean allExecuted = !updated.isEmpty() && updated.stream().allMatch(BlankOperationEntity::isExecuted);
+        boolean wasApproved = BlankStatus.APPROVED.name().equals(blank.getStatus());
+        if (wasApproved) {
+            lifecycleService.transition(blank, BlankAction.START_EXECUTION, "Начато исполнение бланка");
+        }
         if (allExecuted) {
             blank.setCompletedAt(Instant.now());
-            setStatus(blank, BlankStatus.COMPLETED, "Все операции бланка выполнены");
-        } else if (BlankStatus.APPROVED.name().equals(blank.getStatus())) {
-            setStatus(blank, BlankStatus.IN_EXECUTION, "Начато исполнение бланка");
+            lifecycleService.transition(blank, BlankAction.COMPLETE, "Все операции бланка выполнены");
         }
         blankRepository.save(blank);
         BlankDto after = toDto(blank);
@@ -360,21 +374,6 @@ public class BlankService {
         }
         throw new DomainException(HttpStatus.CONFLICT, code, "Conflict",
                 "Операция недоступна для бланка в статусе " + blank.getStatus());
-    }
-
-    private void setStatus(BlankEntity blank, BlankStatus newStatus, String comment) {
-        String oldStatus = blank.getStatus();
-        if (newStatus.name().equals(oldStatus)) {
-            return;
-        }
-        blank.setStatus(newStatus.name());
-        Map<String, Object> before = Map.of("status", oldStatus);
-        Map<String, Object> after = new LinkedHashMap<>();
-        after.put("status", newStatus.name());
-        if (comment != null) {
-            after.put("comment", comment);
-        }
-        auditPublisher.publish("BLANK_STATUS_CHANGED", "BLANK", blank.getId(), before, after);
     }
 
     private BlankDto toDto(BlankEntity blank) {
