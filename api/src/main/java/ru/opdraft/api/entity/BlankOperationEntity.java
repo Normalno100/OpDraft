@@ -48,6 +48,12 @@ public class BlankOperationEntity extends AuditableEntity {
     @Column(name = "control_place", length = 16)
     private String controlPlace;
 
+    @Column(name = "group_name", length = 255)
+    private String groupName;
+
+    @Column(name = "target_state", length = 16)
+    private String targetState;
+
     @Column(name = "source", nullable = false, length = 16)
     private String source;
 
@@ -81,6 +87,13 @@ public class BlankOperationEntity extends AuditableEntity {
     public BlankOperationEntity(Long blankId, int sequenceNo, String operationId, String type,
                                 String targetDeviceId, String groundingId, String controlPlace,
                                 String source, String note) {
+        this(blankId, sequenceNo, operationId, type, targetDeviceId, groundingId, controlPlace,
+                source, note, null, null);
+    }
+
+    public BlankOperationEntity(Long blankId, int sequenceNo, String operationId, String type,
+                                String targetDeviceId, String groundingId, String controlPlace,
+                                String source, String note, String groupName, String targetState) {
         this.blankId = blankId;
         this.sequenceNo = sequenceNo;
         this.operationId = operationId;
@@ -88,6 +101,8 @@ public class BlankOperationEntity extends AuditableEntity {
         this.targetDeviceId = targetDeviceId;
         this.groundingId = groundingId;
         this.controlPlace = controlPlace;
+        this.groupName = groupName;
+        this.targetState = targetState;
         this.source = source;
         this.note = note;
         this.operationJson = buildOperationJson(operationId, type, targetDeviceId,
@@ -144,6 +159,14 @@ public class BlankOperationEntity extends AuditableEntity {
 
     public String getControlPlace() {
         return controlPlace;
+    }
+
+    public String getGroupName() {
+        return groupName;
+    }
+
+    public String getTargetState() {
+        return targetState;
     }
 
     public String getSource() {

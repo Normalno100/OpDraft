@@ -69,7 +69,7 @@ export function AppLayout() {
         <Menu
           theme="dark"
           mode="inline"
-          selectedKeys={[location.pathname]}
+          selectedKeys={[location.pathname.startsWith('/blanks') ? '/' : location.pathname]}
           items={MENU_ITEMS}
           onClick={({ key }) => navigate(key)}
         />

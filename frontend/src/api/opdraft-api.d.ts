@@ -614,6 +614,9 @@ export interface components {
             groundingId?: string | null;
             /** @enum {string|null} */
             controlPlace?: "LOCAL" | "REMOTE" | null;
+            groupName?: string | null;
+            /** @enum {string|null} */
+            state?: "OPEN" | "CLOSED" | "UNKNOWN" | null;
             /** @enum {string} */
             source: "AI" | "HUMAN";
             note?: string | null;
@@ -636,6 +639,9 @@ export interface components {
             groundingId?: string | null;
             /** @enum {string|null} */
             controlPlace?: "LOCAL" | "REMOTE" | null;
+            groupName?: string | null;
+            /** @enum {string|null} */
+            state?: "OPEN" | "CLOSED" | "UNKNOWN" | null;
             /** @enum {string} */
             source: "AI" | "HUMAN";
             note?: string | null;

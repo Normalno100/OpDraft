@@ -1258,6 +1258,14 @@ components:
           type: string
           enum: [LOCAL, REMOTE]
           nullable: true
+        groupName:
+          type: string
+          maxLength: 255
+          nullable: true
+        state:
+          type: string
+          enum: [OPEN, CLOSED, UNKNOWN]
+          nullable: true
         source:
           type: string
           enum: [AI, HUMAN]
@@ -1309,6 +1317,13 @@ components:
         controlPlace:
           type: string
           enum: [LOCAL, REMOTE]
+          nullable: true
+        groupName:
+          type: string
+          nullable: true
+        state:
+          type: string
+          enum: [OPEN, CLOSED, UNKNOWN]
           nullable: true
         source:
           type: string

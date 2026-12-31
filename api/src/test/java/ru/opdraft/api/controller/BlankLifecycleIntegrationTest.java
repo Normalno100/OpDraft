@@ -209,6 +209,8 @@ class BlankLifecycleIntegrationTest {
                               "id": "op-ai",
                               "type": "NOTIFY_DISPATCHER",
                               "targetDeviceId": "dev:Ввод 1",
+                              "groupName": "Подготовка",
+                              "state": "OPEN",
                               "source": "AI",
                               "note": "Черновик ИИ"
                             },
@@ -225,6 +227,8 @@ class BlankLifecycleIntegrationTest {
         assertThat(saved.get("version").asLong()).isEqualTo(1);
         assertThat(saved.get("operations")).hasSize(2);
         assertThat(saved.get("operations").get(0).get("source").asText()).isEqualTo("AI");
+        assertThat(saved.get("operations").get(0).get("groupName").asText()).isEqualTo("Подготовка");
+        assertThat(saved.get("operations").get(0).get("state").asText()).isEqualTo("OPEN");
         assertThat(saved.get("operations").get(0).get("note").asText()).isEqualTo("Черновик ИИ");
         assertThat(saved.get("operations").get(1).get("source").asText()).isEqualTo("HUMAN");
         assertThat(saved.get("operations").get(1).get("note").asText()).isEqualTo("Правка оператора");

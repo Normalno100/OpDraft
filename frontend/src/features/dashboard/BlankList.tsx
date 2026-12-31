@@ -1,4 +1,5 @@
 import { Alert, Button, Empty, List, Space, Tag, Typography } from 'antd';
+import { Link } from 'react-router-dom';
 import { problemMessage, type BlankListItemDto } from '../../api/client';
 import { BlankStatusTag } from './BlankStatusTag';
 import { formatDateTime } from './dashboardConstants';
@@ -63,7 +64,9 @@ export function BlankList({
           <List.Item.Meta
             title={
               <Space wrap size="small">
-                <Typography.Text strong>{blank.title}</Typography.Text>
+                <Link to={`/blanks/${blank.id}`}>
+                  <Typography.Text strong>{blank.title}</Typography.Text>
+                </Link>
                 <BlankStatusTag status={blank.status} />
                 {blank.requiresManualEdit && <Tag color="orange">Ручной режим</Tag>}
               </Space>

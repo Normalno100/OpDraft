@@ -212,7 +212,9 @@ public class BlankService {
                     op.groundingId(),
                     op.controlPlace() == null ? null : op.controlPlace().name(),
                     op.source().name(),
-                    op.note());
+                    op.note(),
+                    op.groupName(),
+                    op.state() == null ? null : op.state().name());
             entity.setCreatedBy(CurrentActor.name());
             operationRepository.save(entity);
         }
@@ -508,6 +510,8 @@ public class BlankService {
                 op.getTargetDeviceId(),
                 op.getGroundingId(),
                 op.getControlPlace() == null ? null : ControlPlace.valueOf(op.getControlPlace()),
+                op.getGroupName(),
+                op.getTargetState() == null ? null : DeviceState.valueOf(op.getTargetState()),
                 ru.opdraft.api.dto.OperationSource.valueOf(op.getSource()),
                 op.getNote(),
                 op.isExecuted(),

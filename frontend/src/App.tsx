@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout';
 import { AuthProvider } from './features/auth/AuthProvider';
 import { RequireAuth } from './features/auth/RequireAuth';
+import { BlankEditorPage } from './pages/BlankEditorPage';
 import { CallbackPage } from './pages/CallbackPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
@@ -22,6 +23,7 @@ export default function App() {
             }
           >
             <Route index element={<DashboardPage />} />
+            <Route path="blanks/:blankId" element={<BlankEditorPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
