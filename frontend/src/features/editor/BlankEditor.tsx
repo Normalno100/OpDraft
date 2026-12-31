@@ -14,17 +14,23 @@ import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'r
 import { Link } from 'react-router-dom';
 import { problemMessage } from '../../api/client';
 import { BlankStatusTag } from '../dashboard/BlankStatusTag';
+import { ApprovalPanel } from './ApprovalPanel';
+import { IssueDetailPanel } from './IssueDetailPanel';
 import { OperationEditorPanel } from './OperationEditorPanel';
 import { OperationTree } from './OperationTree';
 import { SaveStatusIndicator } from './SaveStatusIndicator';
-import { saveBlankOperations } from './blankApi';
+import { VerificationReportPanel } from './VerificationReportPanel';
+import { getBlankById, saveBlankOperations, submitBlank, verifyBlank } from './blankApi';
 import {
   DEFAULT_OPERATION_GROUP,
   createEditorOperation,
+  groupIssuesByOperation,
   isEditableStatus,
   toEditorOperation,
   type BlankDto,
   type EditorOperation,
+  type VerificationIssue,
+  type VerificationReport,
 } from './editorTypes';
 import { useAutoSave } from './useAutoSave';
 import { useOperationHistory } from './useOperationHistory';
@@ -42,8 +48,16 @@ export function BlankEditor({ blank }: BlankEditorProps) {
   const history = useOperationHistory(initialOperations);
   const { operations } = history;
   const [selectedId, setSelectedId] = useState<string | null>(initialOperations[0]?.id ?? null);
+  const [status, setStatus] = useState<BlankDto['status']>(blank.status);
   const [version, setVersion] = useState(blank.version);
-  const editable = isEditableStatus(blank.status);
+  const [report, setReport] = useState<VerificationReport | null>(blank.verification ?? null);
+  const [selectedIssue, setSelectedIssue] = useState<VerificationIssue | null>(null);
+  const [explanation, setExplanation] = useState('');
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verifyError, setVerifyError] = useState<unknown>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<unknown>(null);
+  const editable = isEditableStatus(status);
 
   const save = useCallback(
     (input: { version: number; operations: EditorOperation[] }) =>
@@ -58,6 +72,9 @@ export function BlankEditor({ blank }: BlankEditorProps) {
     save,
     onSaved: (saved) => {
       setVersion(saved.version);
+      setStatus(saved.status);
+      setReport(saved.verification ?? null);
+      setSelectedIssue(null);
       queryClient.setQueryData(['blank', blank.id], saved);
     },
   });
@@ -73,6 +90,19 @@ export function BlankEditor({ blank }: BlankEditorProps) {
   const selectedNumber = selectedOperation
     ? operations.findIndex((operation) => operation.id === selectedOperation.id) + 1
     : 0;
+
+  const issues = useMemo(() => report?.issues ?? [], [report]);
+  const issuesByOperation = useMemo(() => groupIssuesByOperation(issues), [issues]);
+  const errorCount = useMemo(
+    () => issues.filter((issue) => issue.severity === 'ERROR').length,
+    [issues],
+  );
+  const warningCount = useMemo(
+    () => issues.filter((issue) => issue.severity === 'WARNING').length,
+    [issues],
+  );
+  const hasErrors = errorCount > 0;
+  const hasWarnings = warningCount > 0;
 
   const handleAdd = useCallback(() => {
     if (!editable) {
@@ -165,6 +195,111 @@ export function BlankEditor({ blank }: BlankEditorProps) {
     }
   };
 
+  const refreshBlankMetadata = useCallback(async () => {
+    const fresh = await getBlankById(blank.id);
+    setStatus(fresh.status);
+    setVersion(fresh.version);
+    queryClient.setQueryData(['blank', blank.id], fresh);
+    return fresh;
+  }, [blank.id, queryClient]);
+
+  const handleVerify = useCallback(async () => {
+    if (!editable || isVerifying) {
+      return;
+    }
+    setIsVerifying(true);
+    setVerifyError(null);
+    try {
+      if (autoSave.isDirty) {
+        const savedOk = await autoSave.saveNow();
+        if (!savedOk) {
+          return;
+        }
+      }
+      const nextReport = await verifyBlank(blank.id);
+      setReport(nextReport);
+      setSelectedIssue(null);
+      const fresh = await refreshBlankMetadata();
+      if (fresh.verification) {
+        setReport(fresh.verification);
+      }
+    } catch (error) {
+      setVerifyError(error);
+    } finally {
+      setIsVerifying(false);
+    }
+  }, [autoSave, blank.id, editable, isVerifying, refreshBlankMetadata]);
+
+  const handleSubmit = useCallback(async () => {
+    if (!editable || isSubmitting || isVerifying || hasErrors) {
+      return;
+    }
+    if (hasWarnings && !explanation.trim()) {
+      return;
+    }
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      if (autoSave.isDirty) {
+        const savedOk = await autoSave.saveNow();
+        if (!savedOk) {
+          return;
+        }
+      }
+      const freshReport = await verifyBlank(blank.id);
+      setReport(freshReport);
+      setSelectedIssue(null);
+      await refreshBlankMetadata();
+
+      if (freshReport.issues.some((issue) => issue.severity === 'ERROR')) {
+        setSubmitError(
+          new Error(
+            'Бланк содержит замечания ERROR. Исправьте операции и отправьте бланк повторно.',
+          ),
+        );
+        return;
+      }
+      if (freshReport.issues.some((issue) => issue.severity === 'WARNING') && !explanation.trim()) {
+        return;
+      }
+      const submitted = await submitBlank(blank.id, explanation);
+      setStatus(submitted.status);
+      setVersion(submitted.version);
+      setReport(submitted.verification ?? freshReport);
+      setExplanation('');
+      setSelectedIssue(null);
+      queryClient.setQueryData(['blank', blank.id], submitted);
+    } catch (error) {
+      setSubmitError(error);
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, [
+    autoSave,
+    blank.id,
+    editable,
+    explanation,
+    hasErrors,
+    hasWarnings,
+    isSubmitting,
+    isVerifying,
+    queryClient,
+    refreshBlankMetadata,
+  ]);
+
+  const handleSelectOperation = useCallback(
+    (id: string) => {
+      setSelectedId(id);
+      const operationIssues = issuesByOperation.get(id);
+      if (operationIssues && operationIssues.length > 0) {
+        setSelectedIssue(operationIssues[0]);
+      } else {
+        setSelectedIssue(null);
+      }
+    },
+    [issuesByOperation],
+  );
+
   return (
     <div onKeyDown={handleKeyDown}>
       <Space direction="vertical" size="large" style={{ width: '100%' }}>
@@ -175,7 +310,7 @@ export function BlankEditor({ blank }: BlankEditorProps) {
           <Typography.Title level={2} style={{ margin: 0 }}>
             Редактор бланка №{blank.id}
           </Typography.Title>
-          <BlankStatusTag status={blank.status} />
+          <BlankStatusTag status={status} />
           <Tag>Версия {version}</Tag>
           <SaveStatusIndicator status={autoSave.status} lastSavedAt={autoSave.lastSavedAt} />
         </Space>
@@ -185,7 +320,7 @@ export function BlankEditor({ blank }: BlankEditorProps) {
             type="info"
             showIcon
             message="Редактор доступен только для чтения"
-            description={`Бланк в статусе «${blank.status}» нельзя редактировать.`}
+            description={`Бланк в статусе «${status}» нельзя редактировать.`}
           />
         )}
 
@@ -270,31 +405,56 @@ export function BlankEditor({ blank }: BlankEditorProps) {
           </Typography.Paragraph>
         </Card>
 
+        <ApprovalPanel
+          editable={editable}
+          hasErrors={hasErrors}
+          hasWarnings={hasWarnings}
+          errorCount={errorCount}
+          warningCount={warningCount}
+          explanation={explanation}
+          onExplanationChange={setExplanation}
+          onSubmit={() => void handleSubmit()}
+          isSubmitting={isSubmitting}
+          submitError={submitError}
+        />
+
         <Row gutter={[16, 16]}>
           <Col xs={24} xl={15}>
             <Card size="small" title="Дерево операций">
               <OperationTree
                 operations={operations}
                 selectedId={selectedId}
-                onSelect={setSelectedId}
+                onSelect={handleSelectOperation}
+                issuesByOperation={issuesByOperation}
               />
             </Card>
           </Col>
           <Col xs={24} xl={9}>
-            <OperationEditorPanel
-              operation={selectedOperation}
-              readOnly={!editable}
-              onChange={(patch) => {
-                if (selectedId) {
-                  history.updateOperation(selectedId, patch);
-                }
-              }}
-            />
-            {selectedOperation && (
-              <Typography.Text type="secondary" style={{ display: 'block', marginTop: 8 }}>
-                Выбрана операция №{selectedNumber}
-              </Typography.Text>
-            )}
+            <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+              <OperationEditorPanel
+                operation={selectedOperation}
+                readOnly={!editable}
+                onChange={(patch) => {
+                  if (selectedId) {
+                    history.updateOperation(selectedId, patch);
+                  }
+                }}
+              />
+              {selectedOperation && (
+                <Typography.Text type="secondary">
+                  Выбрана операция №{selectedNumber}
+                </Typography.Text>
+              )}
+              <IssueDetailPanel issue={selectedIssue} onClose={() => setSelectedIssue(null)} />
+              <VerificationReportPanel
+                report={report}
+                isVerifying={isVerifying}
+                verifyError={verifyError}
+                canVerify={editable}
+                onVerify={() => void handleVerify()}
+                onSelectIssue={setSelectedIssue}
+              />
+            </Space>
           </Col>
         </Row>
       </Space>

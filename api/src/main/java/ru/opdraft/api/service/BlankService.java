@@ -286,6 +286,16 @@ public class BlankService {
                     .toList();
             throw DomainException.verificationFailed("Бланк содержит замечания верификатора", errors);
         }
+        List<VerificationIssueDto> warningIssues = outcome.report().issues().stream()
+                .filter(issue -> issue.severity() == RuleSeverity.WARNING)
+                .toList();
+        if (!warningIssues.isEmpty()
+                && (request == null || !StringUtils.hasText(request.comment()))) {
+            blank.setVerificationReportJson(outcome.json());
+            blankRepository.saveAndFlush(blank);
+            throw DomainException.badRequest("WARNING_EXPLANATION_REQUIRED",
+                    "При наличии замечаний WARNING необходимо указать пояснение");
+        }
         blank.setVerificationReportJson(outcome.json());
         blank.setSubmittedAt(Instant.now());
         lifecycleService.transition(blank, BlankAction.SUBMIT,

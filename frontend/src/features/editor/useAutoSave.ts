@@ -66,14 +66,14 @@ export function useAutoSave({
     };
   }, []);
 
-  const performSave = useCallback(async () => {
+  const performSave = useCallback(async (): Promise<boolean> => {
     if (!enabledRef.current || savingRef.current) {
-      return;
+      return false;
     }
     const snapshotOperations = operationsRef.current;
     const snapshotSignature = serializeOperations(snapshotOperations);
     if (snapshotSignature === savedSignatureRef.current) {
-      return;
+      return true;
     }
 
     savingRef.current = true;
@@ -96,11 +96,13 @@ export function useAutoSave({
         setError(null);
         onSavedRef.current?.(saved);
       }
+      return true;
     } catch (saveError) {
       if (mountedRef.current) {
         setStatus(isVersionConflict(saveError) ? 'conflict' : 'error');
         setError(saveError);
       }
+      return false;
     } finally {
       savingRef.current = false;
     }

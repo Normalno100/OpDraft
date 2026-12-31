@@ -1,17 +1,21 @@
 import { Empty, Space, Tag, Typography } from 'antd';
 import {
   CONTROL_PLACE_LABELS,
+  ISSUE_SEVERITY_LABELS,
   OPERATION_SOURCE_LABELS,
   OPERATION_STATE_LABELS,
   OPERATION_TYPE_LABELS,
   groupOperations,
+  worstSeverity,
   type EditorOperation,
+  type VerificationIssue,
 } from './editorTypes';
 
 interface OperationTreeProps {
   operations: EditorOperation[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  issuesByOperation: Map<string, VerificationIssue[]>;
 }
 
 function operationAriaLabel(operation: EditorOperation, number: number): string {
@@ -23,7 +27,12 @@ function operationAriaLabel(operation: EditorOperation, number: number): string 
   return `${number}. ${OPERATION_TYPE_LABELS[operation.type]}, аппарат ${operation.targetDeviceId}, состояние ${state}, место управления ${controlPlace}, источник ${source}`;
 }
 
-export function OperationTree({ operations, selectedId, onSelect }: OperationTreeProps) {
+export function OperationTree({
+  operations,
+  selectedId,
+  onSelect,
+  issuesByOperation,
+}: OperationTreeProps) {
   if (operations.length === 0) {
     return <Empty description="Операций пока нет. Добавьте первую операцию (Insert)." />;
   }
@@ -55,6 +64,23 @@ export function OperationTree({ operations, selectedId, onSelect }: OperationTre
           <div role="group">
             {group.items.map(({ operation, number }) => {
               const selected = operation.id === selectedId;
+              const operationIssues = issuesByOperation.get(operation.id) ?? [];
+              const severity = worstSeverity(operationIssues);
+              const severityStyle =
+                severity === 'ERROR'
+                  ? {
+                      border: '2px solid #ff4d4f',
+                      background: selected ? '#ffd8d6' : '#fff1f0',
+                    }
+                  : severity === 'WARNING'
+                    ? {
+                        border: '2px solid #faad14',
+                        background: selected ? '#fff1b8' : '#fffbe6',
+                      }
+                    : {
+                        border: selected ? '1px solid #1677ff' : '1px solid #f0f0f0',
+                        background: selected ? '#e6f4ff' : '#fff',
+                      };
               return (
                 <div
                   key={operation.id}
@@ -63,6 +89,7 @@ export function OperationTree({ operations, selectedId, onSelect }: OperationTre
                   aria-selected={selected}
                   aria-label={operationAriaLabel(operation, number)}
                   data-testid={`operation-row-${operation.id}`}
+                  data-severity={severity ?? undefined}
                   tabIndex={selected ? 0 : -1}
                   onClick={() => onSelect(operation.id)}
                   onFocus={() => onSelect(operation.id)}
@@ -70,9 +97,9 @@ export function OperationTree({ operations, selectedId, onSelect }: OperationTre
                     cursor: 'pointer',
                     padding: '8px 10px',
                     marginBottom: 4,
-                    border: selected ? '1px solid #1677ff' : '1px solid #f0f0f0',
                     borderRadius: 6,
-                    background: selected ? '#e6f4ff' : '#fff',
+                    ...severityStyle,
+                    boxShadow: selected && severity ? '0 0 0 1px #1677ff' : undefined,
                   }}
                 >
                   <Space wrap size="small">
@@ -88,6 +115,15 @@ export function OperationTree({ operations, selectedId, onSelect }: OperationTre
                     <Tag color={operation.source === 'AI' ? 'purple' : 'blue'}>
                       {OPERATION_SOURCE_LABELS[operation.source]}
                     </Tag>
+                    {severity && (
+                      <Tag
+                        color={severity === 'ERROR' ? 'error' : 'warning'}
+                        data-testid={`operation-severity-${operation.id}`}
+                      >
+                        {ISSUE_SEVERITY_LABELS[severity]}
+                        {operationIssues.length > 1 ? ` (${operationIssues.length})` : ''}
+                      </Tag>
+                    )}
                     {operation.note && (
                       <Typography.Text type="secondary">
                         Примечание: {operation.note}

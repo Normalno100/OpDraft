@@ -622,8 +622,9 @@ paths:
       summary: Отправить бланк на согласование
       description: >
         Повторно верифицирует бланк и переводит его в статус `ON_APPROVAL`.
-        При замечаниях ERROR возвращает 409 `VERIFICATION_FAILED`. Доступ —
-        `OPERATOR`, `ENGINEER`, `ADMIN`.
+        При замечаниях ERROR возвращает 409 `VERIFICATION_FAILED`; при наличии
+        WARNING требует непустое пояснение в `comment` (иначе 400
+        `WARNING_EXPLANATION_REQUIRED`). Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -1453,6 +1454,7 @@ components:
       properties:
         comment:
           type: string
+          description: Комментарий; обязателен при наличии замечаний WARNING.
           maxLength: 2000
           nullable: true
     CancelBlankRequest:

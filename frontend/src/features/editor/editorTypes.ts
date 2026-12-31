@@ -7,6 +7,10 @@ export type OperationType = BlankOperationDto['type'];
 export type OperationSource = BlankOperationDto['source'];
 export type ControlPlace = NonNullable<BlankOperationDto['controlPlace']>;
 export type OperationState = NonNullable<BlankOperationDto['state']>;
+export type VerificationReport = components['schemas']['VerificationReportDto'];
+export type VerificationIssue = components['schemas']['VerificationIssueDto'];
+export type DeviceStateChange = components['schemas']['DeviceStateChangeDto'];
+export type IssueSeverity = VerificationIssue['severity'];
 
 export interface EditorOperation {
   id: string;
@@ -161,4 +165,42 @@ export function createEditorOperation(
 
 export function isEditableStatus(status: BlankDto['status']): boolean {
   return status === 'DRAFT' || status === 'NEEDS_CORRECTION' || status === 'UNDER_VERIFICATION';
+}
+
+export const ISSUE_SEVERITY_LABELS: Record<IssueSeverity, string> = {
+  ERROR: 'Ошибка',
+  WARNING: 'Предупреждение',
+};
+
+export function groupIssuesByOperation(
+  issues: VerificationIssue[],
+): Map<string, VerificationIssue[]> {
+  const grouped = new Map<string, VerificationIssue[]>();
+  issues.forEach((issue) => {
+    const existing = grouped.get(issue.operationId);
+    if (existing) {
+      existing.push(issue);
+    } else {
+      grouped.set(issue.operationId, [issue]);
+    }
+  });
+  grouped.forEach((operationIssues) => {
+    operationIssues.sort((a, b) => {
+      if (a.severity === b.severity) {
+        return 0;
+      }
+      return a.severity === 'ERROR' ? -1 : 1;
+    });
+  });
+  return grouped;
+}
+
+export function worstSeverity(issues: VerificationIssue[]): IssueSeverity | null {
+  if (issues.some((issue) => issue.severity === 'ERROR')) {
+    return 'ERROR';
+  }
+  if (issues.some((issue) => issue.severity === 'WARNING')) {
+    return 'WARNING';
+  }
+  return null;
 }

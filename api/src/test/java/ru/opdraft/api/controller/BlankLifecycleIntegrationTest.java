@@ -497,8 +497,15 @@ class BlankLifecycleIntegrationTest {
                     }
                     """);
 
+            ResponseEntity<String> withoutExplanation = exchange(HttpMethod.POST,
+                    URI.create("/blanks/" + blankId + "/submit"), "operator", "{}");
+            assertThat(withoutExplanation.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertProblem(withoutExplanation, "WARNING_EXPLANATION_REQUIRED");
+
+            String explanation = "Предупреждение принято под ответственность оператора";
             JsonNode submitted = body(exchange(HttpMethod.POST,
-                    URI.create("/blanks/" + blankId + "/submit"), "operator", "{}"), HttpStatus.OK);
+                    URI.create("/blanks/" + blankId + "/submit"), "operator",
+                    "{\"comment\": \"" + explanation + "\"}"), HttpStatus.OK);
             assertThat(submitted.get("status").asText()).isEqualTo("ON_APPROVAL");
             JsonNode loaded = body(exchange(HttpMethod.GET,
                     URI.create("/blanks/" + blankId), "operator", null), HttpStatus.OK);
@@ -507,6 +514,12 @@ class BlankLifecycleIntegrationTest {
                     .isEqualTo("WARNING");
             assertThat(loaded.get("verification").get("issues").get(0).get("ruleId").asText())
                     .isEqualTo(ruleCode);
+            List<BlankStatusHistoryEntity> history =
+                    statusHistoryRepository.findByBlankIdOrderByChangedAtAscIdAsc(blankId);
+            assertThat(history)
+                    .filteredOn(h -> "SUBMIT".equals(h.getTransition()))
+                    .singleElement()
+                    .satisfies(h -> assertThat(h.getComment()).isEqualTo(explanation));
         } finally {
             jdbcTemplate.update(
                     "UPDATE blocking_rules SET enabled = false, deleted_at = now(), updated_at = now() " +
