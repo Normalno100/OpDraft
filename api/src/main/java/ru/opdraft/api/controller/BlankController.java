@@ -3,6 +3,7 @@ package ru.opdraft.api.controller;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,9 +13,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import ru.opdraft.core.model.BlankStatus;
 import ru.opdraft.api.dto.ApproveBlankRequest;
 import ru.opdraft.api.dto.BlankDto;
+import ru.opdraft.api.dto.BlankListItemDto;
 import ru.opdraft.api.dto.CancelBlankRequest;
 import ru.opdraft.api.dto.ExecutionUpdateRequest;
 import ru.opdraft.api.dto.RejectBlankRequest;
@@ -22,6 +26,9 @@ import ru.opdraft.api.dto.SaveOperationsRequest;
 import ru.opdraft.api.dto.SubmitBlankRequest;
 import ru.opdraft.api.dto.VerificationReportDto;
 import ru.opdraft.api.service.BlankService;
+
+import java.time.LocalDate;
+import java.util.List;
 
 /** Жизненный цикл бланка переключений: правка, верификация, согласование, исполнение. */
 @RestController
@@ -33,6 +40,23 @@ public class BlankController {
 
     public BlankController(BlankService service) {
         this.service = service;
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAnyRole('OPERATOR', 'DISPATCHER', 'ENGINEER', 'ADMIN')")
+    @Operation(operationId = "listBlanks",
+            summary = "Список бланков",
+            description = "Возвращает краткие карточки бланков для дашборда с фильтрами по автору, "
+                    + "подстанции, статусу и дате создания. Доступ — любой аутентифицированный пользователь.")
+    public List<BlankListItemDto> list(
+            @RequestParam(name = "mine", defaultValue = "false") boolean mine,
+            @RequestParam(name = "substationId", required = false) Long substationId,
+            @RequestParam(name = "status", required = false) BlankStatus status,
+            @RequestParam(name = "dateFrom", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(name = "dateTo", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo) {
+        return service.list(mine, substationId, status, dateFrom, dateTo);
     }
 
     @GetMapping("/{id}")

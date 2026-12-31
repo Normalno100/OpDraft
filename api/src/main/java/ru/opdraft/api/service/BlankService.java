@@ -3,12 +3,14 @@ package ru.opdraft.api.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import ru.opdraft.api.dto.ApproveBlankRequest;
 import ru.opdraft.api.dto.BlankDto;
+import ru.opdraft.api.dto.BlankListItemDto;
 import ru.opdraft.api.dto.BlankOperationDto;
 import ru.opdraft.api.dto.BlankOperationRequest;
 import ru.opdraft.api.dto.CancelBlankRequest;
@@ -22,11 +24,13 @@ import ru.opdraft.api.dto.VerificationReportDto;
 import ru.opdraft.api.entity.BlankEntity;
 import ru.opdraft.api.entity.BlankOperationEntity;
 import ru.opdraft.api.entity.Substation;
+import ru.opdraft.api.entity.TaskEntity;
 import ru.opdraft.api.exception.DomainException;
 import ru.opdraft.api.exception.ResourceNotFoundException;
 import ru.opdraft.api.repository.BlankOperationRepository;
 import ru.opdraft.api.repository.BlankRepository;
 import ru.opdraft.api.repository.SubstationRepository;
+import ru.opdraft.api.repository.TaskRepository;
 import ru.opdraft.api.security.CurrentActor;
 import ru.opdraft.api.verifier.BlockingRuleLoader;
 import ru.opdraft.core.lifecycle.BlankAction;
@@ -43,6 +47,8 @@ import ru.opdraft.core.verifier.VerificationIssue;
 import ru.opdraft.core.verifier.VerificationReport;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -59,6 +65,7 @@ public class BlankService {
     private final BlankRepository blankRepository;
     private final BlankOperationRepository operationRepository;
     private final SubstationRepository substationRepository;
+    private final TaskRepository taskRepository;
     private final NetworkModelService networkModelService;
     private final BlockingRuleLoader blockingRuleLoader;
     private final AuditPublisher auditPublisher;
@@ -69,6 +76,7 @@ public class BlankService {
     public BlankService(BlankRepository blankRepository,
                         BlankOperationRepository operationRepository,
                         SubstationRepository substationRepository,
+                        TaskRepository taskRepository,
                         NetworkModelService networkModelService,
                         BlockingRuleLoader blockingRuleLoader,
                         AuditPublisher auditPublisher,
@@ -77,6 +85,7 @@ public class BlankService {
         this.blankRepository = blankRepository;
         this.operationRepository = operationRepository;
         this.substationRepository = substationRepository;
+        this.taskRepository = taskRepository;
         this.networkModelService = networkModelService;
         this.blockingRuleLoader = blockingRuleLoader;
         this.auditPublisher = auditPublisher;
@@ -101,6 +110,57 @@ public class BlankService {
 
     public BlankDto get(Long id) {
         return toDto(load(id));
+    }
+
+    /** Краткий список бланков для дашборда с фильтрами по автору, ПС, статусу и дате создания. */
+    public List<BlankListItemDto> list(boolean mine,
+                                       Long substationId,
+                                       BlankStatus status,
+                                       LocalDate dateFrom,
+                                       LocalDate dateTo) {
+        String actor = CurrentActor.name();
+        List<BlankEntity> blanks = blankRepository.findAll(Sort.by(Sort.Direction.DESC, "updatedAt"));
+        List<BlankListItemDto> result = new ArrayList<>();
+        for (BlankEntity blank : blanks) {
+            if (substationId != null && !substationId.equals(blank.getSubstationId())) {
+                continue;
+            }
+            if (status != null && !status.name().equals(blank.getStatus())) {
+                continue;
+            }
+            LocalDate createdDate = blank.getCreatedAt() == null
+                    ? null
+                    : blank.getCreatedAt().atZone(ZoneOffset.UTC).toLocalDate();
+            if (dateFrom != null && (createdDate == null || createdDate.isBefore(dateFrom))) {
+                continue;
+            }
+            if (dateTo != null && (createdDate == null || createdDate.isAfter(dateTo))) {
+                continue;
+            }
+            TaskEntity task = blank.getTaskId() == null
+                    ? null
+                    : taskRepository.findById(blank.getTaskId()).orElse(null);
+            if (mine && !actor.equals(blank.getCreatedBy())
+                    && (task == null || !actor.equals(task.getCreatedBy()))) {
+                continue;
+            }
+            String substationName = substationRepository.findById(blank.getSubstationId())
+                    .map(Substation::getName)
+                    .orElse("ПС №" + blank.getSubstationId());
+            String title = task == null ? "Бланк №" + blank.getId() : task.getText();
+            result.add(new BlankListItemDto(
+                    blank.getId(),
+                    blank.getTaskId(),
+                    blank.getSubstationId(),
+                    substationName,
+                    title,
+                    BlankStatus.valueOf(blank.getStatus()),
+                    blank.isRequiresManualEdit(),
+                    blank.getCreatedBy(),
+                    blank.getCreatedAt(),
+                    blank.getUpdatedAt()));
+        }
+        return result;
     }
 
     @Transactional

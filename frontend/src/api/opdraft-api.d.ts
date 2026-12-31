@@ -163,7 +163,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Список задач на переключение
+         * @description Возвращает задачи на переключение, отсортированные по убыванию времени создания. Фильтр mine ограничивает список задачами текущего пользователя. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
+         */
+        get: operations["listTasks"];
         put?: never;
         /**
          * Создать задачу на переключение
@@ -190,6 +194,26 @@ export interface paths {
          * @description Создаёт черновик бланка для задачи. При недоступном ИИ-контуре создаётся пустой черновик для ручного режима (`requiresManualEdit=true`), что обеспечивает деградацию без ИИ. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
          */
         post: operations["generateDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/blanks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Список бланков
+         * @description Возвращает краткие карточки бланков для дашборда с фильтрами по автору, подстанции, статусу и дате создания. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
+         */
+        get: operations["listBlanks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -354,6 +378,26 @@ export interface paths {
          * @description Обновляет отметку выполнения одной операции утверждённого бланка; после выполнения всех операций переводит бланк в `COMPLETED`. Доступ — `OPERATOR`, `ADMIN`.
          */
         patch: operations["updateExecution"];
+        trace?: never;
+    };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Уведомления дашборда
+         * @description Возвращает уведомления «бланк ждёт утверждения» для согласующих и «черновик OpDraft готов» для авторов задач. Доступ — любой аутентифицированный пользователь.
+         */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/archive": {
@@ -670,6 +714,39 @@ export interface components {
             operationId: string;
             executed: boolean;
             comment?: string | null;
+        };
+        /** @description Краткая карточка бланка переключений для дашборда. */
+        BlankListItemDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            taskId: number;
+            /** Format: int64 */
+            substationId: number;
+            substationName: string;
+            title: string;
+            /** @enum {string} */
+            status: "DRAFT" | "UNDER_VERIFICATION" | "NEEDS_CORRECTION" | "ON_APPROVAL" | "APPROVED" | "IN_EXECUTION" | "COMPLETED";
+            requiresManualEdit: boolean;
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description Уведомление дашборда о бланке или черновике. */
+        NotificationDto: {
+            id: string;
+            /** @enum {string} */
+            type: "APPROVAL_REQUIRED" | "DRAFT_READY";
+            title: string;
+            message: string;
+            /** Format: int64 */
+            blankId: number;
+            /** Format: int64 */
+            taskId?: number | null;
+            /** Format: date-time */
+            createdAt: string;
         };
         /** @description Запись архива выполненных бланков. */
         ArchiveItemDto: {
@@ -1156,6 +1233,34 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listTasks: {
+        parameters: {
+            query?: {
+                /** @description Только мои задачи. */
+                mine?: boolean;
+                /** @description Фильтр по подстанции. */
+                substationId?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список задач. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskDto"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     createTask: {
         parameters: {
             query?: never;
@@ -1218,6 +1323,40 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    listBlanks: {
+        parameters: {
+            query?: {
+                /** @description Только мои бланки и бланки моих задач. */
+                mine?: boolean;
+                /** @description Фильтр по подстанции. */
+                substationId?: number;
+                /** @description Фильтр по статусу бланка. */
+                status?: "DRAFT" | "UNDER_VERIFICATION" | "NEEDS_CORRECTION" | "ON_APPROVAL" | "APPROVED" | "IN_EXECUTION" | "COMPLETED";
+                /** @description Начало диапазона даты создания (включительно, ISO-дата). */
+                dateFrom?: string;
+                /** @description Конец диапазона даты создания (включительно, ISO-дата). */
+                dateTo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список бланков. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlankListItemDto"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getBlank: {
@@ -1470,6 +1609,28 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список уведомлений. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDto"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     searchArchive: {

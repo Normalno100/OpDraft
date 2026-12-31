@@ -34,6 +34,9 @@ import ru.opdraft.api.seed.SubstationSeedLoader;
 import ru.opdraft.api.verifier.BlockingRuleLoader;
 
 import java.net.URI;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -638,6 +641,122 @@ class BlankLifecycleIntegrationTest {
                         """.formatted(pilotSubstationId));
         assertThat(forbiddenTask.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertProblem(forbiddenTask, "ACCESS_DENIED");
+    }
+
+    @Test
+    void dashboardListsFilterTasksBlanksAndBuildNotifications() throws Exception {
+        String title = "Дашборд: вывод линии 110 кВ";
+        JsonNode task = body(exchange(HttpMethod.POST, URI.create("/tasks"), "operator", """
+                {"substationId": %d, "text": "%s"}
+                """.formatted(pilotSubstationId, title)), HttpStatus.CREATED);
+        long taskId = task.get("id").asLong();
+        JsonNode draft = body(exchange(HttpMethod.POST,
+                URI.create("/tasks/" + taskId + "/draft"), "operator", null), HttpStatus.CREATED);
+        long blankId = draft.get("id").asLong();
+
+        URI mineTasks = URI.create("/tasks?mine=true&substationId=" + pilotSubstationId);
+        JsonNode operatorTasks = body(exchange(HttpMethod.GET, mineTasks, "operator", null), HttpStatus.OK);
+        assertThat(ids(operatorTasks)).contains(taskId);
+        assertThat(findLongId(operatorTasks, taskId).get("blankId").asLong()).isEqualTo(blankId);
+        JsonNode dispatcherTasks = body(exchange(HttpMethod.GET, mineTasks, "dispatcher", null), HttpStatus.OK);
+        assertThat(ids(dispatcherTasks)).doesNotContain(taskId);
+
+        String draftFilter = "/blanks?substationId=" + pilotSubstationId + "&status=DRAFT";
+        JsonNode operatorBlanks = body(exchange(HttpMethod.GET,
+                URI.create(draftFilter + "&mine=true"), "operator", null), HttpStatus.OK);
+        JsonNode listed = findLongId(operatorBlanks, blankId);
+        assertThat(listed.get("title").asText()).isEqualTo(title);
+        assertThat(listed.get("substationId").asLong()).isEqualTo(pilotSubstationId);
+        assertThat(listed.get("substationName").asText()).isEqualTo(PILOT_SUBSTATION);
+        assertThat(listed.get("status").asText()).isEqualTo("DRAFT");
+        assertThat(listed.get("requiresManualEdit").asBoolean()).isTrue();
+        assertThat(listed.get("createdBy").asText()).isEqualTo("operator");
+        JsonNode dispatcherBlanks = body(exchange(HttpMethod.GET,
+                URI.create(draftFilter + "&mine=true"), "dispatcher", null), HttpStatus.OK);
+        assertThat(ids(dispatcherBlanks)).doesNotContain(blankId);
+
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        JsonNode todayBlanks = body(exchange(HttpMethod.GET,
+                URI.create("/blanks?substationId=" + pilotSubstationId
+                        + "&dateFrom=" + today + "&dateTo=" + today), "operator", null), HttpStatus.OK);
+        assertThat(ids(todayBlanks)).contains(blankId);
+        JsonNode futureBlanks = body(exchange(HttpMethod.GET,
+                URI.create("/blanks?substationId=" + pilotSubstationId
+                        + "&dateFrom=" + today.plusDays(1)), "operator", null), HttpStatus.OK);
+        assertThat(ids(futureBlanks)).doesNotContain(blankId);
+        JsonNode completedBlanks = body(exchange(HttpMethod.GET,
+                URI.create("/blanks?status=COMPLETED"), "operator", null), HttpStatus.OK);
+        assertThat(ids(completedBlanks)).doesNotContain(blankId);
+
+        JsonNode operatorNotifications = body(exchange(HttpMethod.GET,
+                URI.create("/notifications"), "operator", null), HttpStatus.OK);
+        JsonNode draftNotification = findStringId(operatorNotifications, "draft:" + blankId);
+        assertThat(draftNotification.get("type").asText()).isEqualTo("DRAFT_READY");
+        assertThat(draftNotification.get("title").asText()).isEqualTo("Черновик OpDraft готов");
+        assertThat(draftNotification.get("blankId").asLong()).isEqualTo(blankId);
+        assertThat(draftNotification.get("taskId").asLong()).isEqualTo(taskId);
+
+        JsonNode dispatcherNotifications = body(exchange(HttpMethod.GET,
+                URI.create("/notifications"), "dispatcher", null), HttpStatus.OK);
+        assertThat(hasStringId(dispatcherNotifications, "draft:" + blankId)).isFalse();
+
+        body(exchange(HttpMethod.PUT, URI.create("/blanks/" + blankId + "/operations"), "operator", """
+                {
+                  "operations": [
+                    {
+                      "id": "dash-op-1",
+                      "type": "NOTIFY_DISPATCHER",
+                      "targetDeviceId": "dev:Ввод 1",
+                      "source": "HUMAN"
+                    }
+                  ]
+                }
+                """), HttpStatus.OK);
+        body(exchange(HttpMethod.POST, URI.create("/blanks/" + blankId + "/submit"), "operator", "{}"),
+                HttpStatus.OK);
+
+        JsonNode dispatcherAfterSubmit = body(exchange(HttpMethod.GET,
+                URI.create("/notifications"), "dispatcher", null), HttpStatus.OK);
+        JsonNode approvalNotification = findStringId(dispatcherAfterSubmit, "approval:" + blankId);
+        assertThat(approvalNotification.get("type").asText()).isEqualTo("APPROVAL_REQUIRED");
+        assertThat(approvalNotification.get("title").asText()).isEqualTo("Бланк ждёт утверждения");
+        assertThat(approvalNotification.get("message").asText()).contains("№" + blankId);
+        JsonNode engineerNotifications = body(exchange(HttpMethod.GET,
+                URI.create("/notifications"), "engineer", null), HttpStatus.OK);
+        assertThat(hasStringId(engineerNotifications, "approval:" + blankId)).isFalse();
+    }
+
+    private static List<Long> ids(JsonNode array) {
+        List<Long> ids = new ArrayList<>();
+        array.forEach(node -> ids.add(node.get("id").asLong()));
+        return ids;
+    }
+
+    private static JsonNode findLongId(JsonNode array, long id) {
+        for (JsonNode node : array) {
+            if (node.path("id").asLong() == id) {
+                return node;
+            }
+        }
+        throw new AssertionError("Не найден элемент с id=" + id);
+    }
+
+    private static JsonNode findStringId(JsonNode array, String id) {
+        for (JsonNode node : array) {
+            if (id.equals(node.path("id").asText())) {
+                return node;
+            }
+        }
+        throw new AssertionError("Не найден элемент с id=" + id);
+    }
+
+    private static boolean hasStringId(JsonNode array, String id) {
+        for (JsonNode node : array) {
+            if (id.equals(node.path("id").asText())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ResponseEntity<String> exchange(HttpMethod method, URI uri, String user, String json) {

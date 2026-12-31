@@ -9,6 +9,7 @@ const API_PREFIXES = [
   '/devices',
   '/tasks',
   '/blanks',
+  '/notifications',
   '/archive',
   '/config',
 ];
