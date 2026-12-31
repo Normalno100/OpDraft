@@ -10,9 +10,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import ru.opdraft.api.dto.ApproveBlankRequest;
 import ru.opdraft.api.dto.BlankDto;
+import ru.opdraft.api.dto.BlankHistoryDto;
 import ru.opdraft.api.dto.BlankListItemDto;
 import ru.opdraft.api.dto.BlankOperationDto;
 import ru.opdraft.api.dto.BlankOperationRequest;
+import ru.opdraft.api.dto.BlankStatusHistoryDto;
+import ru.opdraft.api.dto.BlankVerificationHistoryDto;
 import ru.opdraft.api.dto.CancelBlankRequest;
 import ru.opdraft.api.dto.DeviceStateChangeDto;
 import ru.opdraft.api.dto.ExecutionUpdateRequest;
@@ -23,12 +26,16 @@ import ru.opdraft.api.dto.VerificationIssueDto;
 import ru.opdraft.api.dto.VerificationReportDto;
 import ru.opdraft.api.entity.BlankEntity;
 import ru.opdraft.api.entity.BlankOperationEntity;
+import ru.opdraft.api.entity.BlankStatusHistoryEntity;
+import ru.opdraft.api.entity.BlankVerificationHistoryEntity;
 import ru.opdraft.api.entity.Substation;
 import ru.opdraft.api.entity.TaskEntity;
 import ru.opdraft.api.exception.DomainException;
 import ru.opdraft.api.exception.ResourceNotFoundException;
 import ru.opdraft.api.repository.BlankOperationRepository;
 import ru.opdraft.api.repository.BlankRepository;
+import ru.opdraft.api.repository.BlankStatusHistoryRepository;
+import ru.opdraft.api.repository.BlankVerificationHistoryRepository;
 import ru.opdraft.api.repository.SubstationRepository;
 import ru.opdraft.api.repository.TaskRepository;
 import ru.opdraft.api.security.CurrentActor;
@@ -70,6 +77,8 @@ public class BlankService {
     private final BlockingRuleLoader blockingRuleLoader;
     private final AuditPublisher auditPublisher;
     private final BlankLifecycleService lifecycleService;
+    private final BlankStatusHistoryRepository statusHistoryRepository;
+    private final BlankVerificationHistoryRepository verificationHistoryRepository;
     private final ObjectMapper objectMapper;
     private final SwitchingVerifier verifier = new SwitchingVerifier();
 
@@ -81,6 +90,8 @@ public class BlankService {
                         BlockingRuleLoader blockingRuleLoader,
                         AuditPublisher auditPublisher,
                         BlankLifecycleService lifecycleService,
+                        BlankStatusHistoryRepository statusHistoryRepository,
+                        BlankVerificationHistoryRepository verificationHistoryRepository,
                         ObjectMapper objectMapper) {
         this.blankRepository = blankRepository;
         this.operationRepository = operationRepository;
@@ -90,6 +101,8 @@ public class BlankService {
         this.blockingRuleLoader = blockingRuleLoader;
         this.auditPublisher = auditPublisher;
         this.lifecycleService = lifecycleService;
+        this.statusHistoryRepository = statusHistoryRepository;
+        this.verificationHistoryRepository = verificationHistoryRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -110,6 +123,20 @@ public class BlankService {
 
     public BlankDto get(Long id) {
         return toDto(load(id));
+    }
+
+    /** История бланка: лента переходов статуса и проверки верификатора. */
+    public BlankHistoryDto getHistory(Long id) {
+        load(id);
+        List<BlankStatusHistoryDto> statuses = statusHistoryRepository
+                .findByBlankIdOrderByChangedAtAscIdAsc(id).stream()
+                .map(BlankService::toStatusHistoryDto)
+                .toList();
+        List<BlankVerificationHistoryDto> verifications = verificationHistoryRepository
+                .findByBlankIdOrderByVerifiedAtAscIdAsc(id).stream()
+                .map(this::toVerificationHistoryDto)
+                .toList();
+        return new BlankHistoryDto(statuses, verifications);
     }
 
     /** Краткий список бланков для дашборда с фильтрами по автору, ПС, статусу и дате создания. */
@@ -239,6 +266,7 @@ public class BlankService {
         BlankDto before = toDto(blank);
         List<BlankOperationEntity> operations = operationRepository.findByBlankIdOrderBySequenceNoAsc(id);
         VerificationOutcome outcome = runVerification(blank, operations);
+        recordVerificationHistory(id, outcome.json());
 
         BlankStatus newStatus = outcome.report().valid()
                 ? BlankStatus.UNDER_VERIFICATION
@@ -268,6 +296,7 @@ public class BlankService {
                     List.of(Map.of("field", "operations", "message", "Добавьте хотя бы одну операцию")));
         }
         VerificationOutcome outcome = runVerification(blank, operations);
+        recordVerificationHistory(id, outcome.json());
         List<VerificationIssueDto> blockingErrors = outcome.report().issues().stream()
                 .filter(issue -> issue.severity() == RuleSeverity.ERROR)
                 .toList();
@@ -400,6 +429,41 @@ public class BlankService {
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_EXECUTION_UPDATED", "BLANK", id, before, after);
         return after;
+    }
+
+    private void recordVerificationHistory(Long blankId, JsonNode reportJson) {
+        String actor = CurrentActor.name();
+        BlankVerificationHistoryEntity entity = new BlankVerificationHistoryEntity(
+                blankId, reportJson, actor, Instant.now());
+        entity.setCreatedBy(actor);
+        verificationHistoryRepository.save(entity);
+    }
+
+    private static BlankStatusHistoryDto toStatusHistoryDto(BlankStatusHistoryEntity entity) {
+        return new BlankStatusHistoryDto(
+                entity.getId(),
+                entity.getFromStatus() == null ? null : BlankStatus.valueOf(entity.getFromStatus()),
+                BlankStatus.valueOf(entity.getToStatus()),
+                entity.getTransition(),
+                entity.getComment(),
+                entity.getChangedBy(),
+                entity.getChangedAt());
+    }
+
+    private BlankVerificationHistoryDto toVerificationHistoryDto(
+            BlankVerificationHistoryEntity entity) {
+        VerificationReportDto report;
+        try {
+            report = objectMapper.treeToValue(entity.getReportJson(), VerificationReportDto.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(
+                    "Повреждён отчёт верификатора в истории бланка " + entity.getBlankId(), e);
+        }
+        return new BlankVerificationHistoryDto(
+                entity.getId(),
+                entity.getVerifiedBy(),
+                entity.getVerifiedAt(),
+                report);
     }
 
     private VerificationOutcome runVerification(BlankEntity blank, List<BlankOperationEntity> operations) {

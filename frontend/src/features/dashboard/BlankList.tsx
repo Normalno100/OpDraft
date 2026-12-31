@@ -64,7 +64,13 @@ export function BlankList({
           <List.Item.Meta
             title={
               <Space wrap size="small">
-                <Link to={`/blanks/${blank.id}`}>
+                <Link
+                  to={
+                    blank.status === 'ON_APPROVAL'
+                      ? `/blanks/${blank.id}/approval`
+                      : `/blanks/${blank.id}`
+                  }
+                >
                   <Typography.Text strong>{blank.title}</Typography.Text>
                 </Link>
                 <BlankStatusTag status={blank.status} />

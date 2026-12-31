@@ -549,6 +549,30 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /blanks/{id}/history:
+    get:
+      tags: [Blanks]
+      operationId: getBlankHistory
+      summary: История бланка
+      description: >
+        Возвращает ленту переходов статуса с авторами и временем и историю
+        проверок верификатора. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`,
+        `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: История бланка.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlankHistoryDto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /blanks/{id}/verify:
     post:
       tags: [Blanks]
@@ -1448,6 +1472,84 @@ components:
         updatedAt:
           type: string
           format: date-time
+    BlankStatusHistoryDto:
+      type: object
+      description: Запись ленты истории статусов бланка переключений.
+      required:
+        - id
+        - toStatus
+        - transition
+        - changedBy
+        - changedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        fromStatus:
+          type: string
+          nullable: true
+          enum:
+            - DRAFT
+            - UNDER_VERIFICATION
+            - NEEDS_CORRECTION
+            - ON_APPROVAL
+            - APPROVED
+            - IN_EXECUTION
+            - COMPLETED
+        toStatus:
+          type: string
+          enum:
+            - DRAFT
+            - UNDER_VERIFICATION
+            - NEEDS_CORRECTION
+            - ON_APPROVAL
+            - APPROVED
+            - IN_EXECUTION
+            - COMPLETED
+        transition:
+          type: string
+        comment:
+          type: string
+          nullable: true
+        changedBy:
+          type: string
+        changedAt:
+          type: string
+          format: date-time
+    BlankVerificationHistoryDto:
+      type: object
+      description: Запись истории проверки бланка верификатором.
+      required:
+        - id
+        - verifiedBy
+        - verifiedAt
+        - report
+      properties:
+        id:
+          type: integer
+          format: int64
+        verifiedBy:
+          type: string
+        verifiedAt:
+          type: string
+          format: date-time
+        report:
+          $ref: "#/components/schemas/VerificationReportDto"
+    BlankHistoryDto:
+      type: object
+      description: История бланка переключений — статусы и проверки верификатора.
+      required:
+        - statusHistory
+        - verificationHistory
+      properties:
+        statusHistory:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlankStatusHistoryDto"
+        verificationHistory:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlankVerificationHistoryDto"
     SubmitBlankRequest:
       type: object
       description: Запрос на отправку бланка на согласование.

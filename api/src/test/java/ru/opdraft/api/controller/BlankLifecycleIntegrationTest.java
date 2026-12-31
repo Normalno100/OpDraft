@@ -166,6 +166,34 @@ class BlankLifecycleIntegrationTest {
         assertThat(completed.get("operations").get(0).get("executed").asBoolean()).isTrue();
         assertThat(completed.get("operations").get(0).get("executedBy").asText()).isEqualTo("operator");
 
+        JsonNode blankHistory = body(exchange(HttpMethod.GET,
+                URI.create("/blanks/" + blankId + "/history"), "dispatcher", null), HttpStatus.OK);
+        assertThat(blankHistory.get("statusHistory")).hasSize(5);
+        assertThat(blankHistory.get("statusHistory").get(0).get("fromStatus").asText())
+                .isEqualTo("DRAFT");
+        assertThat(blankHistory.get("statusHistory").get(0).get("toStatus").asText())
+                .isEqualTo("UNDER_VERIFICATION");
+        assertThat(blankHistory.get("statusHistory").get(0).get("transition").asText())
+                .isEqualTo("VERIFY_PASSED");
+        assertThat(blankHistory.get("statusHistory").get(0).get("changedBy").asText())
+                .isEqualTo("engineer");
+        assertThat(blankHistory.get("statusHistory").get(0).get("changedAt").asText()).isNotBlank();
+        assertThat(blankHistory.get("statusHistory").get(2).get("transition").asText())
+                .isEqualTo("APPROVE");
+        assertThat(blankHistory.get("statusHistory").get(2).get("changedBy").asText())
+                .isEqualTo("dispatcher");
+        assertThat(blankHistory.get("statusHistory").get(2).get("comment").asText())
+                .isEqualTo("Согласовано");
+        assertThat(blankHistory.get("verificationHistory")).hasSize(2);
+        assertThat(blankHistory.get("verificationHistory").get(0).get("verifiedBy").asText())
+                .isEqualTo("engineer");
+        assertThat(blankHistory.get("verificationHistory").get(0).get("verifiedAt").asText())
+                .isNotBlank();
+        assertThat(blankHistory.get("verificationHistory").get(0).get("report").get("valid")
+                .asBoolean()).isTrue();
+        assertThat(blankHistory.get("verificationHistory").get(1).get("verifiedBy").asText())
+                .isEqualTo("operator");
+
         URI archiveUri = UriComponentsBuilder.fromPath("/archive")
                 .queryParam("q", "Пилотная")
                 .build().encode().toUri();

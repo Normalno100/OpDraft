@@ -240,6 +240,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/blanks/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * История бланка
+         * @description Возвращает ленту переходов статуса с авторами и временем и историю проверок верификатора. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
+         */
+        get: operations["getBlankHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/blanks/{id}/verify": {
         parameters: {
             query?: never;
@@ -291,7 +311,7 @@ export interface paths {
         put?: never;
         /**
          * Отправить бланк на согласование
-         * @description Повторно верифицирует бланк и переводит его в статус `ON_APPROVAL`. При замечаниях ERROR возвращает 409 `VERIFICATION_FAILED`. Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
+         * @description Повторно верифицирует бланк и переводит его в статус `ON_APPROVAL`. При замечаниях ERROR возвращает 409 `VERIFICATION_FAILED`; при наличии WARNING требует непустое пояснение в `comment` (иначе 400 `WARNING_EXPLANATION_REQUIRED`). Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
          */
         post: operations["submitBlank"];
         delete?: never;
@@ -698,8 +718,37 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @description Запись ленты истории статусов бланка переключений. */
+        BlankStatusHistoryDto: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string|null} */
+            fromStatus?: "DRAFT" | "UNDER_VERIFICATION" | "NEEDS_CORRECTION" | "ON_APPROVAL" | "APPROVED" | "IN_EXECUTION" | "COMPLETED" | null;
+            /** @enum {string} */
+            toStatus: "DRAFT" | "UNDER_VERIFICATION" | "NEEDS_CORRECTION" | "ON_APPROVAL" | "APPROVED" | "IN_EXECUTION" | "COMPLETED";
+            transition: string;
+            comment?: string | null;
+            changedBy: string;
+            /** Format: date-time */
+            changedAt: string;
+        };
+        /** @description Запись истории проверки бланка верификатором. */
+        BlankVerificationHistoryDto: {
+            /** Format: int64 */
+            id: number;
+            verifiedBy: string;
+            /** Format: date-time */
+            verifiedAt: string;
+            report: components["schemas"]["VerificationReportDto"];
+        };
+        /** @description История бланка переключений — статусы и проверки верификатора. */
+        BlankHistoryDto: {
+            statusHistory: components["schemas"]["BlankStatusHistoryDto"][];
+            verificationHistory: components["schemas"]["BlankVerificationHistoryDto"][];
+        };
         /** @description Запрос на отправку бланка на согласование. */
         SubmitBlankRequest: {
+            /** @description Комментарий; обязателен при наличии замечаний WARNING. */
             comment?: string | null;
         };
         /** @description Запрос на отмену (отзыв) бланка заявителем. */
@@ -1384,6 +1433,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BlankDto"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getBlankHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Числовой идентификатор ресурса. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description История бланка. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlankHistoryDto"];
                 };
             };
             401: components["responses"]["Unauthorized"];

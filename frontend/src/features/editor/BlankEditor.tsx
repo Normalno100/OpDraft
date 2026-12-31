@@ -313,6 +313,9 @@ export function BlankEditor({ blank }: BlankEditorProps) {
           <BlankStatusTag status={status} />
           <Tag>Версия {version}</Tag>
           <SaveStatusIndicator status={autoSave.status} lastSavedAt={autoSave.lastSavedAt} />
+          <Link to={`/blanks/${blank.id}/approval`}>
+            <Button>Согласование</Button>
+          </Link>
         </Space>
 
         {!editable && (

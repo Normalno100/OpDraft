@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import ru.opdraft.core.model.BlankStatus;
 import ru.opdraft.api.dto.ApproveBlankRequest;
 import ru.opdraft.api.dto.BlankDto;
+import ru.opdraft.api.dto.BlankHistoryDto;
 import ru.opdraft.api.dto.BlankListItemDto;
 import ru.opdraft.api.dto.CancelBlankRequest;
 import ru.opdraft.api.dto.ExecutionUpdateRequest;
@@ -66,6 +67,16 @@ public class BlankController {
             description = "Возвращает бланк с операциями, текущим статусом и последним отчётом верификатора.")
     public BlankDto get(@PathVariable("id") Long id) {
         return service.get(id);
+    }
+
+    @GetMapping("/{id}/history")
+    @PreAuthorize("hasAnyRole('OPERATOR', 'DISPATCHER', 'ENGINEER', 'ADMIN')")
+    @Operation(operationId = "getBlankHistory",
+            summary = "История бланка",
+            description = "Возвращает ленту переходов статуса с авторами и временем "
+                    + "и историю проверок верификатора.")
+    public BlankHistoryDto getHistory(@PathVariable("id") Long id) {
+        return service.getHistory(id);
     }
 
     @PostMapping("/{id}/verify")
