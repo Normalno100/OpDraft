@@ -362,6 +362,43 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
   /tasks:
+    get:
+      tags: [Tasks]
+      operationId: listTasks
+      summary: Список задач на переключение
+      description: >
+        Возвращает задачи на переключение, отсортированные по убыванию времени
+        создания. Фильтр mine ограничивает список задачами текущего
+        пользователя. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
+      parameters:
+        - name: mine
+          in: query
+          required: false
+          description: Только мои задачи.
+          schema:
+            type: boolean
+        - name: substationId
+          in: query
+          required: false
+          description: Фильтр по подстанции.
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Список задач.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TaskDto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       tags: [Tasks]
       operationId: createTask
@@ -423,6 +460,72 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /blanks:
+    get:
+      tags: [Blanks]
+      operationId: listBlanks
+      summary: Список бланков
+      description: >
+        Возвращает краткие карточки бланков для дашборда с фильтрами по автору,
+        подстанции, статусу и дате создания. Доступ — `OPERATOR`, `DISPATCHER`,
+        `ENGINEER`, `ADMIN`.
+      parameters:
+        - name: mine
+          in: query
+          required: false
+          description: Только мои бланки и бланки моих задач.
+          schema:
+            type: boolean
+        - name: substationId
+          in: query
+          required: false
+          description: Фильтр по подстанции.
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          required: false
+          description: Фильтр по статусу бланка.
+          schema:
+            type: string
+            enum:
+              - DRAFT
+              - UNDER_VERIFICATION
+              - NEEDS_CORRECTION
+              - ON_APPROVAL
+              - APPROVED
+              - IN_EXECUTION
+              - COMPLETED
+        - name: dateFrom
+          in: query
+          required: false
+          description: Начало диапазона даты создания (включительно, ISO-дата).
+          schema:
+            type: string
+            format: date
+        - name: dateTo
+          in: query
+          required: false
+          description: Конец диапазона даты создания (включительно, ISO-дата).
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Список бланков.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BlankListItemDto"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /blanks/{id}:
     get:
       tags: [Blanks]
@@ -440,6 +543,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BlankDto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /blanks/{id}/history:
+    get:
+      tags: [Blanks]
+      operationId: getBlankHistory
+      summary: История бланка
+      description: >
+        Возвращает ленту переходов статуса с авторами и временем и историю
+        проверок верификатора. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`,
+        `ADMIN`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: История бланка.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlankHistoryDto"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -519,8 +646,9 @@ paths:
       summary: Отправить бланк на согласование
       description: >
         Повторно верифицирует бланк и переводит его в статус `ON_APPROVAL`.
-        При замечаниях ERROR возвращает 409 `VERIFICATION_FAILED`. Доступ —
-        `OPERATOR`, `ENGINEER`, `ADMIN`.
+        При замечаниях ERROR возвращает 409 `VERIFICATION_FAILED`; при наличии
+        WARNING требует непустое пояснение в `comment` (иначе 400
+        `WARNING_EXPLANATION_REQUIRED`). Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -679,6 +807,28 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: Уведомления дашборда
+      description: >
+        Возвращает уведомления «бланк ждёт утверждения» для согласующих
+        и «черновик OpDraft готов» для авторов задач. Доступ — любой
+        аутентифицированный пользователь.
+      responses:
+        "200":
+          description: Список уведомлений.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/NotificationDto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /archive:
     get:
       tags: [Archive]
@@ -1133,6 +1283,14 @@ components:
           type: string
           enum: [LOCAL, REMOTE]
           nullable: true
+        groupName:
+          type: string
+          maxLength: 255
+          nullable: true
+        state:
+          type: string
+          enum: [OPEN, CLOSED, UNKNOWN]
+          nullable: true
         source:
           type: string
           enum: [AI, HUMAN]
@@ -1184,6 +1342,13 @@ components:
         controlPlace:
           type: string
           enum: [LOCAL, REMOTE]
+          nullable: true
+        groupName:
+          type: string
+          nullable: true
+        state:
+          type: string
+          enum: [OPEN, CLOSED, UNKNOWN]
           nullable: true
         source:
           type: string
@@ -1307,12 +1472,91 @@ components:
         updatedAt:
           type: string
           format: date-time
+    BlankStatusHistoryDto:
+      type: object
+      description: Запись ленты истории статусов бланка переключений.
+      required:
+        - id
+        - toStatus
+        - transition
+        - changedBy
+        - changedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        fromStatus:
+          type: string
+          nullable: true
+          enum:
+            - DRAFT
+            - UNDER_VERIFICATION
+            - NEEDS_CORRECTION
+            - ON_APPROVAL
+            - APPROVED
+            - IN_EXECUTION
+            - COMPLETED
+        toStatus:
+          type: string
+          enum:
+            - DRAFT
+            - UNDER_VERIFICATION
+            - NEEDS_CORRECTION
+            - ON_APPROVAL
+            - APPROVED
+            - IN_EXECUTION
+            - COMPLETED
+        transition:
+          type: string
+        comment:
+          type: string
+          nullable: true
+        changedBy:
+          type: string
+        changedAt:
+          type: string
+          format: date-time
+    BlankVerificationHistoryDto:
+      type: object
+      description: Запись истории проверки бланка верификатором.
+      required:
+        - id
+        - verifiedBy
+        - verifiedAt
+        - report
+      properties:
+        id:
+          type: integer
+          format: int64
+        verifiedBy:
+          type: string
+        verifiedAt:
+          type: string
+          format: date-time
+        report:
+          $ref: "#/components/schemas/VerificationReportDto"
+    BlankHistoryDto:
+      type: object
+      description: История бланка переключений — статусы и проверки верификатора.
+      required:
+        - statusHistory
+        - verificationHistory
+      properties:
+        statusHistory:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlankStatusHistoryDto"
+        verificationHistory:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlankVerificationHistoryDto"
     SubmitBlankRequest:
       type: object
       description: Запрос на отправку бланка на согласование.
       properties:
         comment:
           type: string
+          description: Комментарий; обязателен при наличии замечаний WARNING.
           maxLength: 2000
           nullable: true
     CancelBlankRequest:
@@ -1357,6 +1601,86 @@ components:
           type: string
           maxLength: 1000
           nullable: true
+    BlankListItemDto:
+      type: object
+      description: Краткая карточка бланка переключений для дашборда.
+      required:
+        - id
+        - taskId
+        - substationId
+        - substationName
+        - title
+        - status
+        - requiresManualEdit
+        - createdBy
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        taskId:
+          type: integer
+          format: int64
+        substationId:
+          type: integer
+          format: int64
+        substationName:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+          enum:
+            - DRAFT
+            - UNDER_VERIFICATION
+            - NEEDS_CORRECTION
+            - ON_APPROVAL
+            - APPROVED
+            - IN_EXECUTION
+            - COMPLETED
+        requiresManualEdit:
+          type: boolean
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    NotificationDto:
+      type: object
+      description: Уведомление дашборда о бланке или черновике.
+      required:
+        - id
+        - type
+        - title
+        - message
+        - blankId
+        - createdAt
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum:
+            - APPROVAL_REQUIRED
+            - DRAFT_READY
+        title:
+          type: string
+        message:
+          type: string
+        blankId:
+          type: integer
+          format: int64
+        taskId:
+          type: integer
+          format: int64
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
     ArchiveItemDto:
       type: object
       description: Запись архива выполненных бланков.

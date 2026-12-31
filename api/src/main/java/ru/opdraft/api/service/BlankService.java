@@ -3,14 +3,19 @@ package ru.opdraft.api.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import ru.opdraft.api.dto.ApproveBlankRequest;
 import ru.opdraft.api.dto.BlankDto;
+import ru.opdraft.api.dto.BlankHistoryDto;
+import ru.opdraft.api.dto.BlankListItemDto;
 import ru.opdraft.api.dto.BlankOperationDto;
 import ru.opdraft.api.dto.BlankOperationRequest;
+import ru.opdraft.api.dto.BlankStatusHistoryDto;
+import ru.opdraft.api.dto.BlankVerificationHistoryDto;
 import ru.opdraft.api.dto.CancelBlankRequest;
 import ru.opdraft.api.dto.DeviceStateChangeDto;
 import ru.opdraft.api.dto.ExecutionUpdateRequest;
@@ -21,12 +26,18 @@ import ru.opdraft.api.dto.VerificationIssueDto;
 import ru.opdraft.api.dto.VerificationReportDto;
 import ru.opdraft.api.entity.BlankEntity;
 import ru.opdraft.api.entity.BlankOperationEntity;
+import ru.opdraft.api.entity.BlankStatusHistoryEntity;
+import ru.opdraft.api.entity.BlankVerificationHistoryEntity;
 import ru.opdraft.api.entity.Substation;
+import ru.opdraft.api.entity.TaskEntity;
 import ru.opdraft.api.exception.DomainException;
 import ru.opdraft.api.exception.ResourceNotFoundException;
 import ru.opdraft.api.repository.BlankOperationRepository;
 import ru.opdraft.api.repository.BlankRepository;
+import ru.opdraft.api.repository.BlankStatusHistoryRepository;
+import ru.opdraft.api.repository.BlankVerificationHistoryRepository;
 import ru.opdraft.api.repository.SubstationRepository;
+import ru.opdraft.api.repository.TaskRepository;
 import ru.opdraft.api.security.CurrentActor;
 import ru.opdraft.api.verifier.BlockingRuleLoader;
 import ru.opdraft.core.lifecycle.BlankAction;
@@ -43,6 +54,8 @@ import ru.opdraft.core.verifier.VerificationIssue;
 import ru.opdraft.core.verifier.VerificationReport;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -59,28 +72,37 @@ public class BlankService {
     private final BlankRepository blankRepository;
     private final BlankOperationRepository operationRepository;
     private final SubstationRepository substationRepository;
+    private final TaskRepository taskRepository;
     private final NetworkModelService networkModelService;
     private final BlockingRuleLoader blockingRuleLoader;
     private final AuditPublisher auditPublisher;
     private final BlankLifecycleService lifecycleService;
+    private final BlankStatusHistoryRepository statusHistoryRepository;
+    private final BlankVerificationHistoryRepository verificationHistoryRepository;
     private final ObjectMapper objectMapper;
     private final SwitchingVerifier verifier = new SwitchingVerifier();
 
     public BlankService(BlankRepository blankRepository,
                         BlankOperationRepository operationRepository,
                         SubstationRepository substationRepository,
+                        TaskRepository taskRepository,
                         NetworkModelService networkModelService,
                         BlockingRuleLoader blockingRuleLoader,
                         AuditPublisher auditPublisher,
                         BlankLifecycleService lifecycleService,
+                        BlankStatusHistoryRepository statusHistoryRepository,
+                        BlankVerificationHistoryRepository verificationHistoryRepository,
                         ObjectMapper objectMapper) {
         this.blankRepository = blankRepository;
         this.operationRepository = operationRepository;
         this.substationRepository = substationRepository;
+        this.taskRepository = taskRepository;
         this.networkModelService = networkModelService;
         this.blockingRuleLoader = blockingRuleLoader;
         this.auditPublisher = auditPublisher;
         this.lifecycleService = lifecycleService;
+        this.statusHistoryRepository = statusHistoryRepository;
+        this.verificationHistoryRepository = verificationHistoryRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -101,6 +123,71 @@ public class BlankService {
 
     public BlankDto get(Long id) {
         return toDto(load(id));
+    }
+
+    /** История бланка: лента переходов статуса и проверки верификатора. */
+    public BlankHistoryDto getHistory(Long id) {
+        load(id);
+        List<BlankStatusHistoryDto> statuses = statusHistoryRepository
+                .findByBlankIdOrderByChangedAtAscIdAsc(id).stream()
+                .map(BlankService::toStatusHistoryDto)
+                .toList();
+        List<BlankVerificationHistoryDto> verifications = verificationHistoryRepository
+                .findByBlankIdOrderByVerifiedAtAscIdAsc(id).stream()
+                .map(this::toVerificationHistoryDto)
+                .toList();
+        return new BlankHistoryDto(statuses, verifications);
+    }
+
+    /** Краткий список бланков для дашборда с фильтрами по автору, ПС, статусу и дате создания. */
+    public List<BlankListItemDto> list(boolean mine,
+                                       Long substationId,
+                                       BlankStatus status,
+                                       LocalDate dateFrom,
+                                       LocalDate dateTo) {
+        String actor = CurrentActor.name();
+        List<BlankEntity> blanks = blankRepository.findAll(Sort.by(Sort.Direction.DESC, "updatedAt"));
+        List<BlankListItemDto> result = new ArrayList<>();
+        for (BlankEntity blank : blanks) {
+            if (substationId != null && !substationId.equals(blank.getSubstationId())) {
+                continue;
+            }
+            if (status != null && !status.name().equals(blank.getStatus())) {
+                continue;
+            }
+            LocalDate createdDate = blank.getCreatedAt() == null
+                    ? null
+                    : blank.getCreatedAt().atZone(ZoneOffset.UTC).toLocalDate();
+            if (dateFrom != null && (createdDate == null || createdDate.isBefore(dateFrom))) {
+                continue;
+            }
+            if (dateTo != null && (createdDate == null || createdDate.isAfter(dateTo))) {
+                continue;
+            }
+            TaskEntity task = blank.getTaskId() == null
+                    ? null
+                    : taskRepository.findById(blank.getTaskId()).orElse(null);
+            if (mine && !actor.equals(blank.getCreatedBy())
+                    && (task == null || !actor.equals(task.getCreatedBy()))) {
+                continue;
+            }
+            String substationName = substationRepository.findById(blank.getSubstationId())
+                    .map(Substation::getName)
+                    .orElse("ПС №" + blank.getSubstationId());
+            String title = task == null ? "Бланк №" + blank.getId() : task.getText();
+            result.add(new BlankListItemDto(
+                    blank.getId(),
+                    blank.getTaskId(),
+                    blank.getSubstationId(),
+                    substationName,
+                    title,
+                    BlankStatus.valueOf(blank.getStatus()),
+                    blank.isRequiresManualEdit(),
+                    blank.getCreatedBy(),
+                    blank.getCreatedAt(),
+                    blank.getUpdatedAt()));
+        }
+        return result;
     }
 
     @Transactional
@@ -152,7 +239,9 @@ public class BlankService {
                     op.groundingId(),
                     op.controlPlace() == null ? null : op.controlPlace().name(),
                     op.source().name(),
-                    op.note());
+                    op.note(),
+                    op.groupName(),
+                    op.state() == null ? null : op.state().name());
             entity.setCreatedBy(CurrentActor.name());
             operationRepository.save(entity);
         }
@@ -177,6 +266,7 @@ public class BlankService {
         BlankDto before = toDto(blank);
         List<BlankOperationEntity> operations = operationRepository.findByBlankIdOrderBySequenceNoAsc(id);
         VerificationOutcome outcome = runVerification(blank, operations);
+        recordVerificationHistory(id, outcome.json());
 
         BlankStatus newStatus = outcome.report().valid()
                 ? BlankStatus.UNDER_VERIFICATION
@@ -206,6 +296,7 @@ public class BlankService {
                     List.of(Map.of("field", "operations", "message", "Добавьте хотя бы одну операцию")));
         }
         VerificationOutcome outcome = runVerification(blank, operations);
+        recordVerificationHistory(id, outcome.json());
         List<VerificationIssueDto> blockingErrors = outcome.report().issues().stream()
                 .filter(issue -> issue.severity() == RuleSeverity.ERROR)
                 .toList();
@@ -223,6 +314,16 @@ public class BlankService {
                             "message", issue.message()))
                     .toList();
             throw DomainException.verificationFailed("Бланк содержит замечания верификатора", errors);
+        }
+        List<VerificationIssueDto> warningIssues = outcome.report().issues().stream()
+                .filter(issue -> issue.severity() == RuleSeverity.WARNING)
+                .toList();
+        if (!warningIssues.isEmpty()
+                && (request == null || !StringUtils.hasText(request.comment()))) {
+            blank.setVerificationReportJson(outcome.json());
+            blankRepository.saveAndFlush(blank);
+            throw DomainException.badRequest("WARNING_EXPLANATION_REQUIRED",
+                    "При наличии замечаний WARNING необходимо указать пояснение");
         }
         blank.setVerificationReportJson(outcome.json());
         blank.setSubmittedAt(Instant.now());
@@ -328,6 +429,41 @@ public class BlankService {
         BlankDto after = toDto(blank);
         auditPublisher.publish("BLANK_EXECUTION_UPDATED", "BLANK", id, before, after);
         return after;
+    }
+
+    private void recordVerificationHistory(Long blankId, JsonNode reportJson) {
+        String actor = CurrentActor.name();
+        BlankVerificationHistoryEntity entity = new BlankVerificationHistoryEntity(
+                blankId, reportJson, actor, Instant.now());
+        entity.setCreatedBy(actor);
+        verificationHistoryRepository.save(entity);
+    }
+
+    private static BlankStatusHistoryDto toStatusHistoryDto(BlankStatusHistoryEntity entity) {
+        return new BlankStatusHistoryDto(
+                entity.getId(),
+                entity.getFromStatus() == null ? null : BlankStatus.valueOf(entity.getFromStatus()),
+                BlankStatus.valueOf(entity.getToStatus()),
+                entity.getTransition(),
+                entity.getComment(),
+                entity.getChangedBy(),
+                entity.getChangedAt());
+    }
+
+    private BlankVerificationHistoryDto toVerificationHistoryDto(
+            BlankVerificationHistoryEntity entity) {
+        VerificationReportDto report;
+        try {
+            report = objectMapper.treeToValue(entity.getReportJson(), VerificationReportDto.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(
+                    "Повреждён отчёт верификатора в истории бланка " + entity.getBlankId(), e);
+        }
+        return new BlankVerificationHistoryDto(
+                entity.getId(),
+                entity.getVerifiedBy(),
+                entity.getVerifiedAt(),
+                report);
     }
 
     private VerificationOutcome runVerification(BlankEntity blank, List<BlankOperationEntity> operations) {
@@ -448,6 +584,8 @@ public class BlankService {
                 op.getTargetDeviceId(),
                 op.getGroundingId(),
                 op.getControlPlace() == null ? null : ControlPlace.valueOf(op.getControlPlace()),
+                op.getGroupName(),
+                op.getTargetState() == null ? null : DeviceState.valueOf(op.getTargetState()),
                 ru.opdraft.api.dto.OperationSource.valueOf(op.getSource()),
                 op.getNote(),
                 op.isExecuted(),

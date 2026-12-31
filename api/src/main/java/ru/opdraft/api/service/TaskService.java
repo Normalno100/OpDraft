@@ -1,5 +1,6 @@
 package ru.opdraft.api.service;
 
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.opdraft.api.dto.BlankDto;
@@ -10,6 +11,8 @@ import ru.opdraft.api.exception.ResourceNotFoundException;
 import ru.opdraft.api.repository.SubstationRepository;
 import ru.opdraft.api.repository.TaskRepository;
 import ru.opdraft.api.security.CurrentActor;
+
+import java.util.List;
 
 /** Создание задач на переключение и запуск генерации черновика бланка. */
 @Service
@@ -29,6 +32,15 @@ public class TaskService {
         this.substationRepository = substationRepository;
         this.blankService = blankService;
         this.auditPublisher = auditPublisher;
+    }
+
+    public List<TaskDto> list(boolean mine, Long substationId) {
+        String actor = CurrentActor.name();
+        return taskRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
+                .filter(task -> !mine || actor.equals(task.getCreatedBy()))
+                .filter(task -> substationId == null || substationId.equals(task.getSubstationId()))
+                .map(TaskService::toDto)
+                .toList();
     }
 
     @Transactional

@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import ru.opdraft.core.model.ControlPlace;
+import ru.opdraft.core.model.DeviceState;
 import ru.opdraft.core.model.OperationType;
 
 /** Операция бланка в запросе на сохранение правок. */
@@ -22,6 +23,10 @@ public record BlankOperationRequest(
         @Size(max = 255) String groundingId,
         @Schema(description = "Место управления операцией.")
         ControlPlace controlPlace,
+        @Schema(description = "Группа операций для дерева редактора.", example = "Основные операции")
+        @Size(max = 255) String groupName,
+        @Schema(description = "Состояние аппарата после выполнения операции.")
+        DeviceState state,
         @Schema(description = "Авторство операции: AI или HUMAN.",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull OperationSource source,

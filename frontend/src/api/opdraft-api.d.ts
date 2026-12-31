@@ -163,7 +163,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Список задач на переключение
+         * @description Возвращает задачи на переключение, отсортированные по убыванию времени создания. Фильтр mine ограничивает список задачами текущего пользователя. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
+         */
+        get: operations["listTasks"];
         put?: never;
         /**
          * Создать задачу на переключение
@@ -196,6 +200,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/blanks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Список бланков
+         * @description Возвращает краткие карточки бланков для дашборда с фильтрами по автору, подстанции, статусу и дате создания. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
+         */
+        get: operations["listBlanks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/blanks/{id}": {
         parameters: {
             query?: never;
@@ -208,6 +232,26 @@ export interface paths {
          * @description Возвращает бланк с операциями, текущим статусом и последним отчётом верификатора. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
          */
         get: operations["getBlank"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/blanks/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * История бланка
+         * @description Возвращает ленту переходов статуса с авторами и временем и историю проверок верификатора. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
+         */
+        get: operations["getBlankHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -267,7 +311,7 @@ export interface paths {
         put?: never;
         /**
          * Отправить бланк на согласование
-         * @description Повторно верифицирует бланк и переводит его в статус `ON_APPROVAL`. При замечаниях ERROR возвращает 409 `VERIFICATION_FAILED`. Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
+         * @description Повторно верифицирует бланк и переводит его в статус `ON_APPROVAL`. При замечаниях ERROR возвращает 409 `VERIFICATION_FAILED`; при наличии WARNING требует непустое пояснение в `comment` (иначе 400 `WARNING_EXPLANATION_REQUIRED`). Доступ — `OPERATOR`, `ENGINEER`, `ADMIN`.
          */
         post: operations["submitBlank"];
         delete?: never;
@@ -354,6 +398,26 @@ export interface paths {
          * @description Обновляет отметку выполнения одной операции утверждённого бланка; после выполнения всех операций переводит бланк в `COMPLETED`. Доступ — `OPERATOR`, `ADMIN`.
          */
         patch: operations["updateExecution"];
+        trace?: never;
+    };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Уведомления дашборда
+         * @description Возвращает уведомления «бланк ждёт утверждения» для согласующих и «черновик OpDraft готов» для авторов задач. Доступ — любой аутентифицированный пользователь.
+         */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/archive": {
@@ -570,6 +634,9 @@ export interface components {
             groundingId?: string | null;
             /** @enum {string|null} */
             controlPlace?: "LOCAL" | "REMOTE" | null;
+            groupName?: string | null;
+            /** @enum {string|null} */
+            state?: "OPEN" | "CLOSED" | "UNKNOWN" | null;
             /** @enum {string} */
             source: "AI" | "HUMAN";
             note?: string | null;
@@ -592,6 +659,9 @@ export interface components {
             groundingId?: string | null;
             /** @enum {string|null} */
             controlPlace?: "LOCAL" | "REMOTE" | null;
+            groupName?: string | null;
+            /** @enum {string|null} */
+            state?: "OPEN" | "CLOSED" | "UNKNOWN" | null;
             /** @enum {string} */
             source: "AI" | "HUMAN";
             note?: string | null;
@@ -648,8 +718,37 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @description Запись ленты истории статусов бланка переключений. */
+        BlankStatusHistoryDto: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string|null} */
+            fromStatus?: "DRAFT" | "UNDER_VERIFICATION" | "NEEDS_CORRECTION" | "ON_APPROVAL" | "APPROVED" | "IN_EXECUTION" | "COMPLETED" | null;
+            /** @enum {string} */
+            toStatus: "DRAFT" | "UNDER_VERIFICATION" | "NEEDS_CORRECTION" | "ON_APPROVAL" | "APPROVED" | "IN_EXECUTION" | "COMPLETED";
+            transition: string;
+            comment?: string | null;
+            changedBy: string;
+            /** Format: date-time */
+            changedAt: string;
+        };
+        /** @description Запись истории проверки бланка верификатором. */
+        BlankVerificationHistoryDto: {
+            /** Format: int64 */
+            id: number;
+            verifiedBy: string;
+            /** Format: date-time */
+            verifiedAt: string;
+            report: components["schemas"]["VerificationReportDto"];
+        };
+        /** @description История бланка переключений — статусы и проверки верификатора. */
+        BlankHistoryDto: {
+            statusHistory: components["schemas"]["BlankStatusHistoryDto"][];
+            verificationHistory: components["schemas"]["BlankVerificationHistoryDto"][];
+        };
         /** @description Запрос на отправку бланка на согласование. */
         SubmitBlankRequest: {
+            /** @description Комментарий; обязателен при наличии замечаний WARNING. */
             comment?: string | null;
         };
         /** @description Запрос на отмену (отзыв) бланка заявителем. */
@@ -670,6 +769,39 @@ export interface components {
             operationId: string;
             executed: boolean;
             comment?: string | null;
+        };
+        /** @description Краткая карточка бланка переключений для дашборда. */
+        BlankListItemDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            taskId: number;
+            /** Format: int64 */
+            substationId: number;
+            substationName: string;
+            title: string;
+            /** @enum {string} */
+            status: "DRAFT" | "UNDER_VERIFICATION" | "NEEDS_CORRECTION" | "ON_APPROVAL" | "APPROVED" | "IN_EXECUTION" | "COMPLETED";
+            requiresManualEdit: boolean;
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description Уведомление дашборда о бланке или черновике. */
+        NotificationDto: {
+            id: string;
+            /** @enum {string} */
+            type: "APPROVAL_REQUIRED" | "DRAFT_READY";
+            title: string;
+            message: string;
+            /** Format: int64 */
+            blankId: number;
+            /** Format: int64 */
+            taskId?: number | null;
+            /** Format: date-time */
+            createdAt: string;
         };
         /** @description Запись архива выполненных бланков. */
         ArchiveItemDto: {
@@ -1156,6 +1288,34 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listTasks: {
+        parameters: {
+            query?: {
+                /** @description Только мои задачи. */
+                mine?: boolean;
+                /** @description Фильтр по подстанции. */
+                substationId?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список задач. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskDto"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     createTask: {
         parameters: {
             query?: never;
@@ -1220,6 +1380,40 @@ export interface operations {
             };
         };
     };
+    listBlanks: {
+        parameters: {
+            query?: {
+                /** @description Только мои бланки и бланки моих задач. */
+                mine?: boolean;
+                /** @description Фильтр по подстанции. */
+                substationId?: number;
+                /** @description Фильтр по статусу бланка. */
+                status?: "DRAFT" | "UNDER_VERIFICATION" | "NEEDS_CORRECTION" | "ON_APPROVAL" | "APPROVED" | "IN_EXECUTION" | "COMPLETED";
+                /** @description Начало диапазона даты создания (включительно, ISO-дата). */
+                dateFrom?: string;
+                /** @description Конец диапазона даты создания (включительно, ISO-дата). */
+                dateTo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список бланков. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlankListItemDto"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     getBlank: {
         parameters: {
             query?: never;
@@ -1239,6 +1433,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BlankDto"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getBlankHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Числовой идентификатор ресурса. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description История бланка. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlankHistoryDto"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -1470,6 +1690,28 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список уведомлений. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDto"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     searchArchive: {
