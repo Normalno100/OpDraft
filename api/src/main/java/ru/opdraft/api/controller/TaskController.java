@@ -62,8 +62,9 @@ public class TaskController {
     @PreAuthorize("hasAnyRole('OPERATOR', 'DISPATCHER', 'ENGINEER', 'ADMIN')")
     @Operation(operationId = "generateDraft",
             summary = "Сгенерировать черновик бланка",
-            description = "Создаёт черновик бланка для задачи. При недоступном ИИ-контуре "
-                    + "создаётся пустой черновик для ручного режима (requiresManualEdit=true).")
+            description = "Создаёт черновик бланка для задачи. При выключенном ИИ-контуре "
+                    + "создаётся пустой черновик для ручного режима (requiresManualEdit=true). "
+                    + "При включённом и недоступном ИИ-контуре возвращается 503 AI_UNAVAILABLE.")
     public ResponseEntity<BlankDto> draft(@PathVariable("id") Long id) {
         BlankDto draft = service.createDraft(id);
         return ResponseEntity.created(URI.create("/blanks/" + draft.id())).body(draft);

@@ -110,6 +110,14 @@ API:
 - при ошибке/таймауте vLLM backend возвращает управляемый отказ ИИ-контура и
   не блокирует ручной режим.
 
+Настройки подключения backend (`application.yml`, секция `opdraft.ai`):
+`OPDRAFT_AI_AVAILABLE` (включает ИИ-контур; `false` — ручной режим),
+`VLLM_BASE_URL` (по умолчанию `http://localhost:8001/v1`), `VLLM_SERVED_MODEL_NAME`,
+`VLLM_API_KEY` (только через окружение), `VLLM_CLIENT_TIMEOUT` (по умолчанию `60s`,
+без ретраев), `VLLM_CLIENT_CONNECT_TIMEOUT`. Circuit breaker Resilience4j
+(`aiInference`) размыкается при доле ошибок выше порога и отображается в
+`GET /config` (`aiAvailable=false`, `manualMode=true`).
+
 Схема для `response_format` берётся из
 `ai/vllm/schemas/switching-blank-draft.schema.json` (каталог схем смонтирован
 в контейнер read-only: `/schemas/switching-blank-draft.schema.json`). Пример

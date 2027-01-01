@@ -191,7 +191,7 @@ export interface paths {
         put?: never;
         /**
          * Сгенерировать черновик бланка
-         * @description Создаёт черновик бланка для задачи. При недоступном ИИ-контуре создаётся пустой черновик для ручного режима (`requiresManualEdit=true`), что обеспечивает деградацию без ИИ. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
+         * @description Создаёт черновик бланка для задачи. При выключенном ИИ-контуре (`opdraft.ai.available=false`) создаётся пустой черновик для ручного режима (`requiresManualEdit=true`), что обеспечивает деградацию без ИИ. При включённом ИИ-контуре черновик генерируется через vLLM (таймаут 60 с, без ретраев); операции сохраняются с `source=AI`, а признак `requiresManualEdit` зависит от уверенности модели и неоднозначных сущностей. Если ИИ-контур недоступен, превышен таймаут или разомкнут circuit breaker, возвращается 503 `AI_UNAVAILABLE` без создания бланка. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
          */
         post: operations["generateDraft"];
         delete?: never;
@@ -449,7 +449,7 @@ export interface paths {
         };
         /**
          * Флаги доступности контуров
-         * @description Сообщает фронтенду о доступности ИИ-контура, SCADA-интеграции и о работе в ручном режиме. Доступ — любой аутентифицированный пользователь.
+         * @description Сообщает фронтенду о доступности ИИ-контура (конфигурация и состояние circuit breaker), SCADA-интеграции и о работе в ручном режиме. Доступ — любой аутентифицированный пользователь.
          */
         get: operations["getConfig"];
         put?: never;
@@ -1371,6 +1371,15 @@ export interface operations {
             404: components["responses"]["NotFound"];
             /** @description Для задачи уже существует бланк (`code=BLANK_ALREADY_EXISTS`). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description ИИ-контур недоступен, превышен таймаут генерации или разомкнут circuit breaker (`code=AI_UNAVAILABLE`). Бланк не создан; ручной режим остаётся доступным через PUT `/blanks/{id}/operations` после создания пустого черновика при выключенном ИИ. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

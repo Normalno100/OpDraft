@@ -109,13 +109,59 @@ public class BlankService {
     /** Создаёт пустой черновик для задачи (ручной режим / заготовка под ИИ-контур). */
     @Transactional
     public BlankDto createDraftForTask(Long taskId, Long substationId) {
+        return createDraft(taskId, substationId, List.of(), true);
+    }
+
+    /**
+     * Создаёт черновик для задачи с операциями, сгенерированными ИИ-контуром
+     * (все операции сохраняются с авторством {@code source=AI}).
+     */
+    @Transactional
+    public BlankDto createDraftForTask(Long taskId,
+                                       Long substationId,
+                                       List<BlankOperationRequest> operations,
+                                       boolean requiresManualEdit) {
+        return createDraft(taskId, substationId, operations, requiresManualEdit);
+    }
+
+    /** Проверяет отсутствие бланка для задачи до вызова ИИ-контура. */
+    public void rejectIfBlankExists(Long taskId) {
         if (blankRepository.findByTaskId(taskId).isPresent()) {
             throw DomainException.conflict("BLANK_ALREADY_EXISTS",
                     "Для задачи " + taskId + " уже создан бланк");
         }
+    }
+
+    private BlankDto createDraft(Long taskId,
+                                 Long substationId,
+                                 List<BlankOperationRequest> operations,
+                                 boolean requiresManualEdit) {
+        rejectIfBlankExists(taskId);
         BlankEntity blank = new BlankEntity(taskId, substationId, BlankStatus.DRAFT.name());
+        blank.setRequiresManualEdit(requiresManualEdit);
         blank.setCreatedBy(CurrentActor.name());
         BlankEntity saved = blankRepository.saveAndFlush(blank);
+        String actor = CurrentActor.name();
+        int sequence = 0;
+        for (BlankOperationRequest op : operations) {
+            BlankOperationEntity entity = new BlankOperationEntity(
+                    saved.getId(),
+                    sequence++,
+                    op.id(),
+                    op.type().name(),
+                    op.targetDeviceId(),
+                    op.groundingId(),
+                    op.controlPlace() == null ? null : op.controlPlace().name(),
+                    op.source().name(),
+                    op.note(),
+                    op.groupName(),
+                    op.state() == null ? null : op.state().name());
+            entity.setCreatedBy(actor);
+            operationRepository.save(entity);
+        }
+        if (!operations.isEmpty()) {
+            operationRepository.flush();
+        }
         BlankDto after = toDto(saved);
         auditPublisher.publish("BLANK_CREATED", "BLANK", saved.getId(), null, after);
         return after;

@@ -20,5 +20,56 @@
       <groupId>ru.opdraft</groupId>
       <artifactId>opdraft-core</artifactId>
     </dependency>
+
+    <dependency>
+      <groupId>org.springframework.ai</groupId>
+      <artifactId>spring-ai-openai</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-webflux</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.github.resilience4j</groupId>
+      <artifactId>resilience4j-circuitbreaker</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.wiremock</groupId>
+      <artifactId>wiremock-standalone</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
+
+  <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- Промпты и JSON-схема контракта — единственные источники текста промптов и схемы. -->
+      <resource>
+        <directory>${project.basedir}/../prompts</directory>
+        <targetPath>prompts</targetPath>
+      </resource>
+      <resource>
+        <directory>${project.basedir}/../ai/vllm/schemas</directory>
+        <targetPath>ai/schemas</targetPath>
+        <includes>
+          <include>switching-blank-draft.schema.json</include>
+        </includes>
+      </resource>
+    </resources>
+  </build>
 </project>

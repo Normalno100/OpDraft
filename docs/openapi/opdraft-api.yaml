@@ -433,10 +433,15 @@ paths:
       operationId: generateDraft
       summary: Сгенерировать черновик бланка
       description: >
-        Создаёт черновик бланка для задачи. При недоступном ИИ-контуре
-        создаётся пустой черновик для ручного режима (`requiresManualEdit=true`),
-        что обеспечивает деградацию без ИИ. Доступ — `OPERATOR`, `DISPATCHER`,
-        `ENGINEER`, `ADMIN`.
+        Создаёт черновик бланка для задачи. При выключенном ИИ-контуре
+        (`opdraft.ai.available=false`) создаётся пустой черновик для ручного
+        режима (`requiresManualEdit=true`), что обеспечивает деградацию без ИИ.
+        При включённом ИИ-контуре черновик генерируется через vLLM (таймаут 60 с,
+        без ретраев); операции сохраняются с `source=AI`, а признак
+        `requiresManualEdit` зависит от уверенности модели и неоднозначных сущностей.
+        Если ИИ-контур недоступен, превышен таймаут или разомкнут circuit breaker,
+        возвращается 503 `AI_UNAVAILABLE` без создания бланка. Доступ — `OPERATOR`,
+        `DISPATCHER`, `ENGINEER`, `ADMIN`.
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -456,6 +461,16 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: Для задачи уже существует бланк (`code=BLANK_ALREADY_EXISTS`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: >
+            ИИ-контур недоступен, превышен таймаут генерации или разомкнут
+            circuit breaker (`code=AI_UNAVAILABLE`). Бланк не создан; ручной
+            режим остаётся доступным через PUT `/blanks/{id}/operations`
+            после создания пустого черновика при выключенном ИИ.
           content:
             application/problem+json:
               schema:
@@ -864,8 +879,9 @@ paths:
       operationId: getConfig
       summary: Флаги доступности контуров
       description: >
-        Сообщает фронтенду о доступности ИИ-контура, SCADA-интеграции и о
-        работе в ручном режиме. Доступ — любой аутентифицированный пользователь.
+        Сообщает фронтенду о доступности ИИ-контура (конфигурация и состояние
+        circuit breaker), SCADA-интеграции и о работе в ручном режиме.
+        Доступ — любой аутентифицированный пользователь.
       responses:
         "200":
           description: Текущая конфигурация доступности контуров.
