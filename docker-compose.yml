@@ -5,6 +5,9 @@
 #   postgres:16          — основная БД (5432)
 #   keycloak:25          — аутентификация / OIDC (8085)
 #   opdraft-backend      — заглушка бэкенда (8080)
+#   vllm (профиль ai)    — LLM-инференс на GPU (8001), см. docs/ai-infra.md
+#
+# Запуск ИИ-контура отдельно: docker compose --profile ai up -d vllm
 
 services:
   postgres:
@@ -57,6 +60,67 @@ services:
     networks:
       - opdraft
 
+  vllm:
+    image: "vllm/vllm-openai:${VLLM_IMAGE_TAG:-v0.8.5}"
+    container_name: opdraft-vllm
+    profiles: ["ai"]
+    restart: unless-stopped
+    ipc: host
+    shm_size: "4gb"
+    environment:
+      VLLM_API_KEY: ${VLLM_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+    command:
+      - "--model"
+      - "${VLLM_MODEL:-Qwen/Qwen2.5-14B-Instruct-AWQ}"
+      - "--served-model-name"
+      - "${VLLM_SERVED_MODEL_NAME:-opdraft-llm}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8000"
+      - "--dtype"
+      - "${VLLM_DTYPE:-auto}"
+      - "--max-model-len"
+      - "${VLLM_MAX_MODEL_LEN:-16384}"
+      - "--gpu-memory-utilization"
+      - "${VLLM_GPU_MEMORY_UTILIZATION:-0.90}"
+      - "--tensor-parallel-size"
+      - "${VLLM_TENSOR_PARALLEL_SIZE:-1}"
+      - "--max-num-seqs"
+      - "${VLLM_MAX_NUM_SEQS:-10}"
+      - "--guided-decoding-backend"
+      - "${VLLM_GUIDED_DECODING_BACKEND:-xgrammar}"
+      # Тела запросов (модель сети/задачи) не пишем в лог контейнера:
+      # аудит вызовов LLM ведёт Java-backend (БД + SIEM).
+      - "--disable-log-requests"
+    ports:
+      - "${VLLM_PORT:-8001}:8000"
+    volumes:
+      - opdraft_vllm_hf_cache:/root/.cache/huggingface
+      - ./ai/vllm/schemas:/schemas:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities:
+                - gpu
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)\" || exit 1",
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+    networks:
+      - opdraft
+
   opdraft-backend:
     build:
       context: ./backend-stub
@@ -87,6 +151,8 @@ services:
 
 volumes:
   opdraft_pgdata:
+    driver: local
+  opdraft_vllm_hf_cache:
     driver: local
 
 networks:

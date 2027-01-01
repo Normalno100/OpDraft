@@ -1,0 +1,180 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://opdraft.local/schemas/switching-blank-draft.schema.json",
+  "title": "SwitchingBlankDraft",
+  "description": "Черновик последовательности операций бланка переключений, генерируемый ИИ-контуром. Схема задаёт только структуру ответа LLM; резолвинг сущностей, проверка обязательных операций и порог уверенности выполняются детерминированными guardrails в Java-ядре.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operations",
+    "confidence",
+    "ambiguous_entities"
+  ],
+  "properties": {
+    "operations": {
+      "type": "array",
+      "description": "Упорядоченная последовательность операций черновика. Типовой размер — до 50 операций, технический предел схемы — 100.",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/definitions/Operation"
+      }
+    },
+    "confidence": {
+      "type": "number",
+      "description": "Общая уверенность модели в черновике от 0 до 1. Значение ниже порога guardrails помечает черновик как требующий ручной правки.",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "ambiguous_entities": {
+      "type": "array",
+      "description": "Сущности, в которых модель не уверена. Модель обязана перечислить их вместо угадывания идентификаторов оборудования.",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/definitions/AmbiguousEntity"
+      }
+    }
+  },
+  "definitions": {
+    "Operation": {
+      "type": "object",
+      "description": "Операция бланка в контракте Operation. Поля соответствуют BlankOperationRequest (OpenAPI) без служебных полей исполнения.",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "targetDeviceId",
+        "groundingId",
+        "controlPlace",
+        "groupName",
+        "state",
+        "source",
+        "note",
+        "confidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Уникальный идентификатор операции в пределах черновика, например op-1.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "type": {
+          "type": "string",
+          "description": "Тип операции из контракта OperationType.",
+          "enum": [
+            "DISCONNECT",
+            "CONNECT",
+            "GROUND",
+            "UNGROUND",
+            "CHECK_ABSENT_VOLTAGE",
+            "CHECK_LOCKOUT",
+            "HANG_SIGN",
+            "NOTIFY_DISPATCHER",
+            "CHECK_POSITION"
+          ]
+        },
+        "targetDeviceId": {
+          "type": "string",
+          "description": "Наименование аппарата или узла из предоставленного контекста сети. Не придумывать идентификаторы: резолвинг выполняет нормализатор Java-ядра.",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "groundingId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Идентификатор заземления для GROUND/UNGROUND; для остальных операций — null. Обязательность для GROUND/UNGROUND контролирует guardrail.",
+          "maxLength": 255
+        },
+        "controlPlace": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Место управления операцией: LOCAL, REMOTE или null, если не определено.",
+          "enum": [
+            "LOCAL",
+            "REMOTE",
+            null
+          ]
+        },
+        "groupName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Группа операций для дерева редактора или null.",
+          "maxLength": 255
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Ожидаемое состояние аппарата после операции: OPEN, CLOSED, UNKNOWN или null.",
+          "enum": [
+            "OPEN",
+            "CLOSED",
+            "UNKNOWN",
+            null
+          ]
+        },
+        "source": {
+          "type": "string",
+          "description": "Черновик ИИ всегда помечается источником AI; правки человека проставляет редактор.",
+          "enum": [
+            "AI"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Краткое пояснение к операции или null.",
+          "maxLength": 2000
+        },
+        "confidence": {
+          "type": "number",
+          "description": "Уверенность модели в данной операции от 0 до 1.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "AmbiguousEntity": {
+      "type": "object",
+      "description": "Неоднозначная или неуверенная сущность, которую модель не стала угадывать.",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "operationId",
+        "reason"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Фрагмент входного текста или наименование оборудования, требующее уточнения.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "operationId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Идентификатор связанной операции или null, если сущность не привязана к операции.",
+          "maxLength": 64
+        },
+        "reason": {
+          "type": "string",
+          "description": "Причина неоднозначности для оператора или нормализатора.",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      }
+    }
+  }
+}
