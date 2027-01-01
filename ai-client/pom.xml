@@ -45,6 +45,10 @@
       <groupId>io.github.resilience4j</groupId>
       <artifactId>resilience4j-circuitbreaker</artifactId>
     </dependency>
+    <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>org.wiremock</groupId>
@@ -63,9 +67,10 @@
         <directory>${project.basedir}/../prompts</directory>
         <targetPath>prompts</targetPath>
       </resource>
+      <!-- JSON-контракт SwitchingBlankDraft: единственный артефакт в docs/contract/ -->
       <resource>
-        <directory>${project.basedir}/../ai/vllm/schemas</directory>
-        <targetPath>ai/schemas</targetPath>
+        <directory>${project.basedir}/../docs/contract</directory>
+        <targetPath>contract</targetPath>
         <includes>
           <include>switching-blank-draft.schema.json</include>
         </includes>

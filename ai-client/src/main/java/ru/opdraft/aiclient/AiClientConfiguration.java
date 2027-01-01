@@ -35,7 +35,7 @@ import java.util.List;
 public class AiClientConfiguration {
 
     public static final String PROMPT_RESOURCE = "classpath:prompts/blank-extraction/draft-generation_v1.md";
-    public static final String SCHEMA_RESOURCE = "classpath:ai/schemas/switching-blank-draft.schema.json";
+    public static final String SCHEMA_RESOURCE = "classpath:contract/switching-blank-draft.schema.json";
     public static final String CIRCUIT_BREAKER_NAME = "aiInference";
 
     @Bean

@@ -99,7 +99,8 @@ services:
       - "${VLLM_PORT:-8001}:8000"
     volumes:
       - opdraft_vllm_hf_cache:/root/.cache/huggingface
-      - ./ai/vllm/schemas:/schemas:ro
+      # Единственный артефакт JSON-контракта SwitchingBlankDraft (docs/contract/).
+      - ./docs/contract:/schemas:ro
     deploy:
       resources:
         reservations:

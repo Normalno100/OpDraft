@@ -78,7 +78,7 @@ class AiInferenceClientTest {
                 chatModel,
                 circuitBreaker,
                 new ClassPathResource("prompts/blank-extraction/draft-generation_v1.md"),
-                new ClassPathResource("ai/schemas/switching-blank-draft.schema.json"));
+                new ClassPathResource("contract/switching-blank-draft.schema.json"));
     }
 
     @Test
@@ -149,8 +149,9 @@ class AiInferenceClientTest {
         assertThat(responseFormat.path("json_schema").path("name").asText())
                 .isEqualTo("switching_blank_draft");
         assertThat(responseFormat.path("json_schema").path("strict").asBoolean()).isTrue();
-        assertThat(responseFormat.path("json_schema").path("schema").path("title").asText())
-                .isEqualTo("SwitchingBlankDraft");
+        JsonNode expectedSchema = MAPPER.readTree(new ClassPathResource(
+                "contract/switching-blank-draft.schema.json").getInputStream());
+        assertThat(responseFormat.path("json_schema").path("schema")).isEqualTo(expectedSchema);
 
         JsonNode messages = request.path("messages");
         assertThat(messages).hasSize(2);

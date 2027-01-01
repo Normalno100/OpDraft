@@ -1,8 +1,9 @@
 package ru.opdraft.aiclient;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -22,10 +23,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Единственная точка вызова LLM в системе: Spring AI клиент к vLLM
@@ -47,8 +51,10 @@ public class AiInferenceClient {
     private final AiClientProperties properties;
     private final OpenAiChatModel chatModel;
     private final CircuitBreaker circuitBreaker;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
     private final Map<String, Object> schema;
+    private final DraftSchemaValidator schemaValidator;
     private final String systemPrompt;
     private final String userTemplate;
     private final String promptVersion;
@@ -61,7 +67,9 @@ public class AiInferenceClient {
         this.properties = properties;
         this.chatModel = chatModel;
         this.circuitBreaker = circuitBreaker;
-        this.schema = readSchema(schemaResource);
+        String schemaJson = readResource(schemaResource, "JSON-схема switching-blank-draft");
+        this.schema = parseSchema(schemaJson);
+        this.schemaValidator = new DraftSchemaValidator(schemaJson);
         PromptParts prompt = readPrompt(promptResource);
         this.systemPrompt = prompt.system();
         this.userTemplate = prompt.user();
@@ -157,9 +165,11 @@ public class AiInferenceClient {
 
     private GeneratedDraft parseDraft(String content) {
         String json = extractJson(content);
-        SwitchingBlankDraftPayload payload;
+        JsonNode draftNode;
+        SwitchingBlankDraft payload;
         try {
-            payload = objectMapper.readValue(json, SwitchingBlankDraftPayload.class);
+            draftNode = objectMapper.readTree(json);
+            payload = objectMapper.treeToValue(draftNode, SwitchingBlankDraft.class);
         } catch (JsonProcessingException e) {
             throw new AiUnavailableException(
                     "Ответ ИИ-контура не соответствует контракту SwitchingBlankDraft: "
@@ -168,13 +178,22 @@ public class AiInferenceClient {
         if (payload.operations() == null || payload.operations().isEmpty()) {
             throw new AiUnavailableException("Ответ ИИ-контура не содержит операций");
         }
+        List<DraftSchemaValidator.SchemaViolation> violations = schemaValidator.validate(draftNode);
+        if (!violations.isEmpty()) {
+            String details = violations.stream()
+                    .limit(5)
+                    .map(v -> (v.pointer().isBlank() ? "" : v.pointer() + ": ") + v.message())
+                    .collect(Collectors.joining("; "));
+            throw new AiUnavailableException(
+                    "Ответ ИИ-контура не соответствует JSON-схеме SwitchingBlankDraft: " + details);
+        }
         if (payload.confidence() == null || payload.confidence() < 0 || payload.confidence() > 1) {
             throw new AiUnavailableException("Ответ ИИ-контура содержит некорректный confidence");
         }
         if (payload.ambiguousEntities() == null) {
             throw new AiUnavailableException("В ответе ИИ-контура отсутствует ambiguous_entities");
         }
-        java.util.Set<String> operationIds = new java.util.HashSet<>();
+        Set<String> operationIds = new HashSet<>();
         for (GeneratedOperation op : payload.operations()) {
             if (op == null) {
                 throw new AiUnavailableException("Ответ ИИ-контура содержит пустую операцию");
@@ -187,7 +206,7 @@ public class AiInferenceClient {
                 throw new AiUnavailableException(
                         "Ответ ИИ-контура содержит повторяющийся идентификатор операции: " + op.id());
             }
-            if (!"AI".equals(op.source())) {
+            if (!GeneratedOperation.SOURCE_AI.equals(op.source())) {
                 throw new AiUnavailableException(
                         "Операция черновика должна иметь source=AI, получено: " + op.source());
             }
@@ -197,9 +216,8 @@ public class AiInferenceClient {
         }
         boolean requiresManualEdit = payload.confidence() < properties.getConfidenceThreshold()
                 || !payload.ambiguousEntities().isEmpty();
-        GeneratedDraft draft = new GeneratedDraft(
+        return new GeneratedDraft(
                 payload.operations(), payload.confidence(), payload.ambiguousEntities(), requiresManualEdit);
-        return draft;
     }
 
     private ResponseFormat buildResponseFormat() {
@@ -255,8 +273,7 @@ public class AiInferenceClient {
                 : "ИИ-контур недоступен: " + message;
     }
 
-    private Map<String, Object> readSchema(Resource schemaResource) {
-        String json = readResource(schemaResource, "JSON-схема switching-blank-draft");
+    private Map<String, Object> parseSchema(String json) {
         try {
             return objectMapper.readValue(json, new TypeReference<LinkedHashMap<String, Object>>() {
             });
@@ -297,11 +314,5 @@ public class AiInferenceClient {
     }
 
     private record InvocationResult(GeneratedDraft draft, String rawResponse) {
-    }
-
-    private record SwitchingBlankDraftPayload(
-            List<GeneratedOperation> operations,
-            Double confidence,
-            @JsonProperty("ambiguous_entities") List<AmbiguousEntity> ambiguousEntities) {
     }
 }

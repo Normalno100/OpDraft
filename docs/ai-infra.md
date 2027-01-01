@@ -25,7 +25,7 @@ Prometheus.
 | Файл | Назначение |
 |---|---|
 | `docker-compose.yml` | Сервис `vllm` (профиль `ai`): GPU reservation, health-check, порт, volume кэша модели и схем. |
-| `ai/vllm/schemas/switching-blank-draft.schema.json` | JSON Schema (draft-07) ответа LLM `SwitchingBlankDraft` для guided decoding. |
+| `docs/contract/switching-blank-draft.schema.json` | Единственный артефакт JSON-контракта (JSON Schema draft-07) ответа LLM `SwitchingBlankDraft`: используется backend, vLLM guided decoding и CI-проверкой синхронности. |
 | `.env.example` | Переменные окружения vLLM (несекретные значения по умолчанию). |
 | `docs/ai-infra.md` | Этот документ: модель, параметры, лимиты, API-контракт, эксплуатация. |
 
@@ -81,8 +81,8 @@ docker compose --profile ai logs -f vllm
 `start_period` health-check — 180 с.
 
 Для GPU-сервера без остальных сервисов OpDraft достаточно скопировать
-`docker-compose.yml`, каталог `ai/vllm/` и `.env` (либо запускать профиль `ai`
-из общего compose — остальные сервисы при этом не поднимаются).
+`docker-compose.yml`, каталог `docs/contract/` и `.env` (либо запускать профиль
+`ai` из общего compose — остальные сервисы при этом не поднимаются).
 
 ## 5. API-контракт для бэкендера
 
@@ -119,12 +119,16 @@ API:
 `GET /config` (`aiAvailable=false`, `manualMode=true`).
 
 Схема для `response_format` берётся из
-`ai/vllm/schemas/switching-blank-draft.schema.json` (каталог схем смонтирован
-в контейнер read-only: `/schemas/switching-blank-draft.schema.json`). Пример
-структурированного запроса:
+`docs/contract/switching-blank-draft.schema.json` (каталог `docs/contract/`
+смонтирован в контейнер read-only: `/schemas/switching-blank-draft.schema.json`).
+Тот же файл копируется Maven-ресурсами в classpath `ai-client`
+(`contract/switching-blank-draft.schema.json`), откуда его читает backend для
+guided decoding и guardrails-валидации; синхронность Java-модели, схемы и
+настройки vLLM проверяется тестом `SwitchingBlankDraftContractTest` в CI
+(`contract-sync`). Пример структурированного запроса:
 
 ```bash
-jq -n --slurpfile schema ai/vllm/schemas/switching-blank-draft.schema.json '{
+jq -n --slurpfile schema docs/contract/switching-blank-draft.schema.json '{
   model: "opdraft-llm",
   temperature: 0.1,
   top_p: 0.95,
@@ -269,7 +273,7 @@ Guided decoding гарантирует синтаксическую валидн
 1. `docker compose --profile ai up -d vllm` — контейнер `healthy`,
    `GET /health` → 200, `GET /v1/models` содержит `opdraft-llm`.
 2. Структурированный запрос из §5 возвращает JSON, проходящий валидацию по
-   `switching-blank-draft.schema.json` (в том числе при `strict: true`).
+   `docs/contract/switching-blank-draft.schema.json` (в том числе при `strict: true`).
 3. Нагрузочный тест: 10 параллельных запросов, p95 ≤ 30 с, `GET /metrics`
    отдаёт метрики vLLM. Пример (vLLM bench):
    ```bash

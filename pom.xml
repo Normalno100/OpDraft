@@ -36,6 +36,7 @@
     <spring-ai.version>1.0.0-M5</spring-ai.version>
     <resilience4j.version>2.2.0</resilience4j.version>
     <wiremock.version>3.9.1</wiremock.version>
+    <json-schema-validator.version>1.5.1</json-schema-validator.version>
 
     <maven-surefire-plugin.version>3.2.5</maven-surefire-plugin.version>
     <maven-failsafe-plugin.version>3.2.5</maven-failsafe-plugin.version>
@@ -81,6 +82,12 @@
         <artifactId>wiremock-standalone</artifactId>
         <version>${wiremock.version}</version>
         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+        <groupId>com.networknt</groupId>
+        <artifactId>json-schema-validator</artifactId>
+        <version>${json-schema-validator.version}</version>
       </dependency>
 
       <dependency>
