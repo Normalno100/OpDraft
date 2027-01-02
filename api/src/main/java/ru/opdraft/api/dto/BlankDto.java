@@ -26,6 +26,8 @@ public record BlankDto(
         List<BlankOperationDto> operations,
         @Schema(description = "Последний отчёт верификатора, если проверка выполнялась.")
         VerificationReportDto verification,
+        @Schema(description = "Результат детерминированных guardrails черновика ИИ-контура, если он создавался ИИ.")
+        GuardrailResultDto guardrail,
         @Schema(description = "Признак необходимости ручной правки черновика.",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         boolean requiresManualEdit,

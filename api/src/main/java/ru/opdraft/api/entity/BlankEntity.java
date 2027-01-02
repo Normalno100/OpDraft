@@ -44,6 +44,10 @@ public class BlankEntity extends AuditableEntity {
     @Column(name = "verification_report_json", columnDefinition = "jsonb")
     private JsonNode verificationReportJson;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "guardrail_result_json", columnDefinition = "jsonb")
+    private JsonNode guardrailResultJson;
+
     @Column(name = "signature", length = 8192)
     private String signature;
 
@@ -131,6 +135,14 @@ public class BlankEntity extends AuditableEntity {
 
     public void setVerificationReportJson(JsonNode verificationReportJson) {
         this.verificationReportJson = verificationReportJson;
+    }
+
+    public JsonNode getGuardrailResultJson() {
+        return guardrailResultJson;
+    }
+
+    public void setGuardrailResultJson(JsonNode guardrailResultJson) {
+        this.guardrailResultJson = guardrailResultJson;
     }
 
     public String getSignature() {

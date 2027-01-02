@@ -47,5 +47,35 @@ opdraft:
     location: classpath:seeds/pilot-substation.yaml
   ai:
     available: ${OPDRAFT_AI_AVAILABLE:false}
+    base-url: ${VLLM_BASE_URL:http://localhost:8001/v1}
+    model: ${VLLM_SERVED_MODEL_NAME:opdraft-llm}
+    api-key: ${VLLM_API_KEY:}
+    timeout: ${VLLM_CLIENT_TIMEOUT:60s}
+    connect-timeout: ${VLLM_CLIENT_CONNECT_TIMEOUT:5s}
+    temperature: 0.1
+    top-p: 0.95
+    max-tokens: 4096
+    confidence-threshold: 0.6
+    circuit-breaker:
+      sliding-window-size: 10
+      minimum-number-of-calls: 5
+      failure-rate-threshold: 50
+      wait-duration-in-open-state: 30s
+      permitted-number-of-calls-in-half-open-state: 2
+  guardrails:
+    confidence-threshold: ${OPDRAFT_GUARDRAILS_CONFIDENCE_THRESHOLD:0.6}
+    allowed-control-places-by-role:
+      OPERATOR: [LOCAL, REMOTE]
+      DISPATCHER: [REMOTE]
+      ENGINEER: [LOCAL, REMOTE]
+      ADMIN: [LOCAL, REMOTE]
+    required-operations:
+      - rule-id: GUARDRAIL-CHECK-ABSENT-VOLTAGE-BEFORE-GROUND
+        description: Перед наложением заземления необходимо проверить отсутствие напряжения
+        required-type: CHECK_ABSENT_VOLTAGE
+        target-type: GROUND
+        scope: SAME_DEVICE
+        severity: ERROR
+        normative-ref: "ПОТЭЭ, приказ Минтруда России № 903н, п. 6.2 — перед наложением заземления проверяют отсутствие напряжения"
   scada:
     available: ${OPDRAFT_SCADA_AVAILABLE:false}

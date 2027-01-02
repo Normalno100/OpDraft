@@ -44,6 +44,21 @@ verifier-regression:
     reports:
       junit: ["core/target/surefire-reports/TEST-*.xml"]
 
+# ---------- Синхронность JSON-контракта SwitchingBlankDraft (задача 7.3) ----------
+# Единственный артефакт docs/contract/switching-blank-draft.schema.json должен
+# совпадать с Java/Jackson-моделью ai-client, classpath-ресурсом и настройкой
+# guided decoding vLLM; валидный черновик проходит guardrails-схему без замечаний.
+contract-sync:
+  stage: build-test
+  image: maven:3.9-eclipse-temurin-21
+  needs: [build-test:backend]
+  script:
+    - mvn $MAVEN_CLI_OPTS test -pl ai-client -am -Dtest=SwitchingBlankDraftContractTest -Dsurefire.failIfNoSpecifiedTests=false -DfailIfNoTests=true
+  artifacts:
+    when: always
+    reports:
+      junit: ["ai-client/target/surefire-reports/TEST-*.xml"]
+
 # ---------- Фронтенд: отдельный пакет ----------
 build-test:frontend:
   stage: build-test

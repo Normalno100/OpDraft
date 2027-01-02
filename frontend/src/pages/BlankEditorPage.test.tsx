@@ -451,4 +451,75 @@ describe('BlankEditorPage', () => {
     expect(submitCall[1].params?.path?.id).toBe(10);
     expect(submitCall[1].body?.comment).toBe('Предупреждение принято оператором');
   });
+
+  it('показывает детализацию guardrails и предупреждение о ручной правке', async () => {
+    const guardrail: BlankDto['guardrail'] = {
+      accepted: true,
+      requiresManualEdit: true,
+      confidence: 0.5,
+      issues: [
+        {
+          type: 'LOW_CONFIDENCE',
+          message: 'Уверенность черновика ниже порога 0.6',
+          ruleId: 'GUARDRAIL_CONFIDENCE_THRESHOLD',
+          normativeRef: 'ТЗ OpDraft §4 п.5',
+          severity: 'WARNING',
+        },
+        {
+          type: 'AMBIGUOUS_DEVICE',
+          operationId: 'op-1',
+          deviceId: 'Секция',
+          message: 'Наименование «Секция» неоднозначно',
+          ruleId: 'GUARDRAIL_AMBIGUOUS_DEVICE',
+          normativeRef: 'ТЗ OpDraft §4 п.2',
+          severity: 'WARNING',
+        },
+      ],
+      ambiguousEntities: [{ text: 'Секция', operationId: 'op-1', reason: 'несколько совпадений' }],
+    };
+    getMock.mockImplementation((path: string) => {
+      if (path === '/blanks/{id}') {
+        return Promise.resolve({
+          data: {
+            ...makeBlank(1, INITIAL_OPERATIONS),
+            requiresManualEdit: true,
+            guardrail,
+          },
+        });
+      }
+      return Promise.resolve({ data: undefined });
+    });
+
+    renderEditor();
+    await screen.findByRole('heading', { name: 'Редактор бланка №10' });
+
+    expect(screen.getByTestId('blank-manual-edit-alert')).toHaveTextContent(
+      'Черновик ИИ требует ручной правки',
+    );
+    expect(screen.getByTestId('guardrail-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('guardrail-accepted')).toHaveTextContent('Проверка пройдена');
+    expect(screen.getByTestId('guardrail-confidence')).toHaveTextContent('50%');
+    expect(screen.getByTestId('guardrail-manual-edit')).toHaveTextContent(
+      'Черновик требует ручной правки',
+    );
+    expect(screen.getByTestId('guardrail-issue-0')).toHaveTextContent(
+      'Уверенность черновика ниже порога 0.6',
+    );
+    expect(screen.getByTestId('guardrail-issue-0')).toHaveTextContent(
+      'GUARDRAIL_CONFIDENCE_THRESHOLD',
+    );
+    expect(screen.getByTestId('guardrail-issue-0')).toHaveTextContent('ТЗ OpDraft §4 п.5');
+    expect(screen.getByTestId('guardrail-issue-1')).toHaveTextContent('Неоднозначный аппарат');
+    expect(screen.getByTestId('guardrail-issue-1')).toHaveTextContent('Операция: op-1');
+    expect(screen.getByTestId('guardrail-ambiguous-0')).toHaveTextContent('Секция');
+    expect(screen.getByTestId('guardrail-ambiguous-0')).toHaveTextContent('несколько совпадений');
+  });
+
+  it('не показывает панель guardrails для бланка без детализации', async () => {
+    renderEditor();
+    await screen.findByRole('heading', { name: 'Редактор бланка №10' });
+
+    expect(screen.queryByTestId('guardrail-panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('blank-manual-edit-alert')).not.toBeInTheDocument();
+  });
 });

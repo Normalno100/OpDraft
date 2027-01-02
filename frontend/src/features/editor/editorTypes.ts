@@ -11,6 +11,9 @@ export type VerificationReport = components['schemas']['VerificationReportDto'];
 export type VerificationIssue = components['schemas']['VerificationIssueDto'];
 export type DeviceStateChange = components['schemas']['DeviceStateChangeDto'];
 export type IssueSeverity = VerificationIssue['severity'];
+export type GuardrailResult = components['schemas']['GuardrailResultDto'];
+export type GuardrailIssue = components['schemas']['GuardrailIssueDto'];
+export type GuardrailAmbiguousEntity = components['schemas']['GuardrailAmbiguousEntityDto'];
 
 export interface EditorOperation {
   id: string;
@@ -170,6 +173,21 @@ export function isEditableStatus(status: BlankDto['status']): boolean {
 export const ISSUE_SEVERITY_LABELS: Record<IssueSeverity, string> = {
   ERROR: 'Ошибка',
   WARNING: 'Предупреждение',
+};
+
+export const GUARDRAIL_ISSUE_TYPE_LABELS: Record<GuardrailIssue['type'], string> = {
+  SCHEMA_VIOLATION: 'Нарушение JSON-схемы',
+  DUPLICATE_OPERATION_ID: 'Повтор идентификатора операции',
+  UNKNOWN_DEVICE: 'Неизвестный аппарат',
+  AMBIGUOUS_DEVICE: 'Неоднозначный аппарат',
+  UNKNOWN_GROUNDING: 'Неизвестное заземление',
+  AMBIGUOUS_GROUNDING: 'Неоднозначное заземление',
+  MISSING_GROUNDING: 'Не указано заземление',
+  CONTROL_PLACE_NOT_ALLOWED_FOR_DEVICE: 'Место управления недопустимо для аппарата',
+  CONTROL_PLACE_NOT_ALLOWED_FOR_ROLE: 'Место управления недопустимо для роли',
+  MISSING_REQUIRED_OPERATION: 'Пропущена обязательная операция',
+  LOW_CONFIDENCE: 'Низкая уверенность ИИ',
+  AMBIGUOUS_ENTITIES: 'Неоднозначные сущности',
 };
 
 export function groupIssuesByOperation(

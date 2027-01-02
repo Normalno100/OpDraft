@@ -20,5 +20,61 @@
       <groupId>ru.opdraft</groupId>
       <artifactId>opdraft-core</artifactId>
     </dependency>
+
+    <dependency>
+      <groupId>org.springframework.ai</groupId>
+      <artifactId>spring-ai-openai</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-webflux</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.github.resilience4j</groupId>
+      <artifactId>resilience4j-circuitbreaker</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.wiremock</groupId>
+      <artifactId>wiremock-standalone</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
+
+  <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- Промпты и JSON-схема контракта — единственные источники текста промптов и схемы. -->
+      <resource>
+        <directory>${project.basedir}/../prompts</directory>
+        <targetPath>prompts</targetPath>
+      </resource>
+      <!-- JSON-контракт SwitchingBlankDraft: единственный артефакт в docs/contract/ -->
+      <resource>
+        <directory>${project.basedir}/../docs/contract</directory>
+        <targetPath>contract</targetPath>
+        <includes>
+          <include>switching-blank-draft.schema.json</include>
+        </includes>
+      </resource>
+    </resources>
+  </build>
 </project>

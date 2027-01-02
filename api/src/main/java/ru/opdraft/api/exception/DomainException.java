@@ -28,4 +28,8 @@ public class DomainException extends BusinessException {
     public static DomainException verificationFailed(String detail, List<Map<String, Object>> errors) {
         return new DomainException(HttpStatus.CONFLICT, "VERIFICATION_FAILED", "Verification failed", detail, errors);
     }
+
+    public static DomainException serviceUnavailable(String code, String detail) {
+        return new DomainException(HttpStatus.SERVICE_UNAVAILABLE, code, "Service unavailable", detail);
+    }
 }

@@ -433,10 +433,21 @@ paths:
       operationId: generateDraft
       summary: Сгенерировать черновик бланка
       description: >
-        Создаёт черновик бланка для задачи. При недоступном ИИ-контуре
-        создаётся пустой черновик для ручного режима (`requiresManualEdit=true`),
-        что обеспечивает деградацию без ИИ. Доступ — `OPERATOR`, `DISPATCHER`,
-        `ENGINEER`, `ADMIN`.
+        Создаёт черновик бланка для задачи. При выключенном ИИ-контуре
+        (`opdraft.ai.available=false`) создаётся пустой черновик для ручного
+        режима (`requiresManualEdit=true`), что обеспечивает деградацию без ИИ.
+        При включённом ИИ-контуре черновик генерируется через vLLM (таймаут 60 с,
+        без ретраев) и проходит детерминированные guardrails ядра: проверку
+        JSON-схемы, резолвинг сущностей нормализатором, допустимость места
+        управления для роли и аппарата, обязательные операции и порог уверенности.
+        Операции сохраняются с `source=AI`, детализация guardrails — в поле
+        `guardrail` бланка и в аудит-журнале. При низкой уверенности или
+        неоднозначных сущностях черновик создаётся с `requiresManualEdit=true`.
+        При отбраковке guardrails возвращается 422 `AI_DRAFT_REJECTED` с
+        детализацией `errors[]` (`message`, `ruleId`, `normativeRef`) без
+        создания бланка. Если ИИ-контур недоступен, превышен таймаут или
+        разомкнут circuit breaker, возвращается 503 `AI_UNAVAILABLE` без
+        создания бланка. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -456,6 +467,27 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: Для задачи уже существует бланк (`code=BLANK_ALREADY_EXISTS`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: >
+            Черновик ИИ-контура отклонён детерминированными guardrails
+            (`code=AI_DRAFT_REJECTED`): неизвестная/неоднозначная сущность,
+            недопустимое место управления, пропущена обязательная операция
+            или нарушена JSON-схема. Бланк не создан; `errors[]` содержит
+            `message`, `ruleId`, `normativeRef` и `type` замечания.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: >
+            ИИ-контур недоступен, превышен таймаут генерации или разомкнут
+            circuit breaker (`code=AI_UNAVAILABLE`). Бланк не создан; ручной
+            режим остаётся доступным через PUT `/blanks/{id}/operations`
+            после создания пустого черновика при выключенном ИИ.
           content:
             application/problem+json:
               schema:
@@ -864,8 +896,9 @@ paths:
       operationId: getConfig
       summary: Флаги доступности контуров
       description: >
-        Сообщает фронтенду о доступности ИИ-контура, SCADA-интеграции и о
-        работе в ручном режиме. Доступ — любой аутентифицированный пользователь.
+        Сообщает фронтенду о доступности ИИ-контура (конфигурация и состояние
+        circuit breaker), SCADA-интеграции и о работе в ручном режиме.
+        Доступ — любой аутентифицированный пользователь.
       responses:
         "200":
           description: Текущая конфигурация доступности контуров.
@@ -992,6 +1025,24 @@ components:
           type: string
         message:
           type: string
+        type:
+          type: string
+          description: Тип замечания guardrails (например, UNKNOWN_DEVICE) или валидации.
+        ruleId:
+          type: string
+          description: Идентификатор нарушенного правила (guardrails/верификатор).
+        normativeRef:
+          type: string
+          description: Ссылка на нормативный источник требования.
+        severity:
+          type: string
+          enum: [ERROR, WARNING]
+        operationId:
+          type: string
+          description: Идентификатор операции черновика, к которой относится замечание.
+        deviceId:
+          type: string
+          description: Идентификатор аппарата, к которому относится замечание.
     NetworkView:
       type: object
       description: Снимок модели сети подстанции.
@@ -1418,6 +1469,70 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DeviceStateChangeDto"
+    GuardrailIssueDto:
+      type: object
+      description: Замечание детерминированных guardrails черновика ИИ-контура.
+      required: [type, message, ruleId, normativeRef, severity]
+      properties:
+        type:
+          type: string
+          enum:
+            - SCHEMA_VIOLATION
+            - DUPLICATE_OPERATION_ID
+            - UNKNOWN_DEVICE
+            - AMBIGUOUS_DEVICE
+            - UNKNOWN_GROUNDING
+            - AMBIGUOUS_GROUNDING
+            - MISSING_GROUNDING
+            - CONTROL_PLACE_NOT_ALLOWED_FOR_DEVICE
+            - CONTROL_PLACE_NOT_ALLOWED_FOR_ROLE
+            - MISSING_REQUIRED_OPERATION
+            - LOW_CONFIDENCE
+            - AMBIGUOUS_ENTITIES
+        operationId:
+          type: string
+        deviceId:
+          type: string
+        message:
+          type: string
+        ruleId:
+          type: string
+        normativeRef:
+          type: string
+        severity:
+          type: string
+          enum: [ERROR, WARNING]
+    GuardrailAmbiguousEntityDto:
+      type: object
+      description: Неоднозначная сущность черновика ИИ-контура.
+      required: [text, reason]
+      properties:
+        text:
+          type: string
+        operationId:
+          type: string
+        reason:
+          type: string
+    GuardrailResultDto:
+      type: object
+      description: Результат детерминированных guardrails черновика ИИ-контура.
+      required: [accepted, requiresManualEdit, issues, ambiguousEntities]
+      properties:
+        accepted:
+          type: boolean
+        requiresManualEdit:
+          type: boolean
+        confidence:
+          type: number
+          format: double
+        issues:
+          type: array
+          items:
+            $ref: "#/components/schemas/GuardrailIssueDto"
+        ambiguousEntities:
+          type: array
+          items:
+            $ref: "#/components/schemas/GuardrailAmbiguousEntityDto"
     BlankDto:
       type: object
       description: Бланк переключений с операциями, статусом и отчётом верификатора.
@@ -1462,6 +1577,8 @@ components:
             $ref: "#/components/schemas/BlankOperationDto"
         verification:
           $ref: "#/components/schemas/VerificationReportDto"
+        guardrail:
+          $ref: "#/components/schemas/GuardrailResultDto"
         requiresManualEdit:
           type: boolean
         createdBy:
