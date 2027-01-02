@@ -54,7 +54,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = {
                 "opdraft.seed.enabled=false",
                 "opdraft.ai.available=true",
-                "opdraft.ai.timeout=500ms",
+                "opdraft.ai.timeout=5s",
                 "opdraft.ai.connect-timeout=1s",
                 "opdraft.ai.circuit-breaker.sliding-window-size=2",
                 "opdraft.ai.circuit-breaker.minimum-number-of-calls=2",
@@ -181,6 +181,12 @@ class AiDraftIntegrationTest {
         assertThat(operations.get(1).path("id").asText()).isEqualTo("op-ai-2");
         assertThat(operations.get(1).path("state").asText()).isEqualTo("OPEN");
         assertThat(operations.get(1).path("groupName").asText()).isEqualTo("Основные операции");
+        JsonNode guardrail = draft.get("guardrail");
+        assertThat(guardrail.path("accepted").asBoolean()).isTrue();
+        assertThat(guardrail.path("requiresManualEdit").asBoolean()).isFalse();
+        assertThat(guardrail.path("confidence").asDouble()).isEqualTo(0.92);
+        assertThat(guardrail.path("issues")).isEmpty();
+        assertThat(guardrail.path("ambiguousEntities")).isEmpty();
 
         Long taskBlankId = jdbcTemplate.queryForObject(
                 "SELECT blank_id FROM tasks WHERE id = ?", Long.class, taskId);
@@ -204,6 +210,8 @@ class AiDraftIntegrationTest {
         assertThat(llmEvent.getAfterJson().path("rawResponse").asText()).contains("op-ai-1");
         assertThat(llmEvent.getAfterJson().path("operationsCount").asInt()).isEqualTo(2);
         assertThat(llmEvent.getAfterJson().has("durationMs")).isTrue();
+        assertThat(llmEvent.getAfterJson().path("guardrailResult").path("accepted").asBoolean()).isTrue();
+        assertThat(llmEvent.getAfterJson().path("guardrailResult").path("issues")).isEmpty();
 
         VLLM.verify(1, postRequestedFor(urlEqualTo(CHAT_PATH)));
         assertThat(VLLM.getAllServeEvents().get(0).getRequest().getBodyAsString())
@@ -211,6 +219,210 @@ class AiDraftIntegrationTest {
                 .contains("\"response_format\"")
                 .contains("\"switching_blank_draft\"")
                 .contains("\"json_schema\"");
+    }
+
+    @Test
+    void lowConfidenceDraftIsCreatedWithManualEditAndGuardrailDetails() throws Exception {
+        String draftJson = """
+                {
+                  "operations": [
+                    {
+                      "id": "op-ai-1",
+                      "type": "CHECK_POSITION",
+                      "targetDeviceId": "Ввод 1",
+                      "groundingId": null,
+                      "controlPlace": null,
+                      "groupName": null,
+                      "state": null,
+                      "source": "AI",
+                      "note": null,
+                      "confidence": 0.4
+                    }
+                  ],
+                  "confidence": 0.5,
+                  "ambiguous_entities": [
+                    {"text": "Секция", "operationId": null, "reason": "несколько совпадений"}
+                  ]
+                }
+                """;
+        VLLM.stubFor(post(urlEqualTo(CHAT_PATH))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody(completionBody(draftJson))));
+
+        long taskId = createTask("Проверить положение ввода 1");
+        JsonNode draft = body(exchange(HttpMethod.POST,
+                URI.create("/tasks/" + taskId + "/draft"), "operator", null), HttpStatus.CREATED);
+
+        assertThat(draft.get("requiresManualEdit").asBoolean()).isTrue();
+        assertThat(draft.at("/operations/0/targetDeviceId").asText()).isEqualTo("dev:Ввод 1");
+
+        JsonNode guardrail = draft.get("guardrail");
+        assertThat(guardrail.path("accepted").asBoolean()).isTrue();
+        assertThat(guardrail.path("requiresManualEdit").asBoolean()).isTrue();
+        assertThat(guardrail.path("confidence").asDouble()).isEqualTo(0.5);
+        assertThat(guardrail.path("issues")).isNotEmpty();
+        List<String> ruleIds = new java.util.ArrayList<>();
+        guardrail.path("issues").forEach(issue -> ruleIds.add(issue.path("ruleId").asText()));
+        assertThat(ruleIds).contains(
+                "GUARDRAIL_AMBIGUOUS_ENTITIES",
+                "GUARDRAIL_CONFIDENCE_THRESHOLD",
+                "GUARDRAIL_OPERATION_CONFIDENCE_THRESHOLD");
+        guardrail.path("issues").forEach(issue -> {
+            assertThat(issue.path("message").asText()).isNotBlank();
+            assertThat(issue.path("normativeRef").asText()).isNotBlank();
+            assertThat(issue.path("severity").asText()).isEqualTo("WARNING");
+        });
+        assertThat(guardrail.path("ambiguousEntities")).hasSize(1);
+        assertThat(guardrail.at("/ambiguousEntities/0/text").asText()).isEqualTo("Секция");
+
+        long blankId = draft.get("id").asLong();
+        JsonNode stored = body(exchange(HttpMethod.GET, URI.create("/blanks/" + blankId),
+                "operator", null), HttpStatus.OK);
+        assertThat(stored.at("/guardrail/requiresManualEdit").asBoolean()).isTrue();
+        assertThat(stored.at("/guardrail/confidence").asDouble()).isEqualTo(0.5);
+
+        List<AuditEvent> taskEvents =
+                auditEventRepository.findByEntityTypeAndEntityIdOrderByTimestampAsc("TASK", taskId);
+        AuditEvent llmEvent = taskEvents.stream()
+                .filter(event -> "AI_DRAFT_GENERATED".equals(event.getAction()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(llmEvent.getAfterJson().at("/guardrailResult/requiresManualEdit").asBoolean()).isTrue();
+        assertThat(llmEvent.getAfterJson().at("/guardrailResult/issues").size()).isEqualTo(3);
+        assertThat(taskEvents).extracting(AuditEvent::getAction)
+                .contains("AI_DRAFT_GENERATED", "TASK_DRAFT_CREATED")
+                .doesNotContain("AI_DRAFT_REJECTED");
+    }
+
+    @Test
+    void unknownDeviceDraftIsRejectedWithProblemDetailsAndAudit() throws Exception {
+        String draftJson = """
+                {
+                  "operations": [
+                    {
+                      "id": "op-ai-1",
+                      "type": "CHECK_POSITION",
+                      "targetDeviceId": "Несуществующий аппарат",
+                      "groundingId": null,
+                      "controlPlace": null,
+                      "groupName": null,
+                      "state": null,
+                      "source": "AI",
+                      "note": null,
+                      "confidence": 0.9
+                    }
+                  ],
+                  "confidence": 0.9,
+                  "ambiguous_entities": []
+                }
+                """;
+        VLLM.stubFor(post(urlEqualTo(CHAT_PATH))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody(completionBody(draftJson))));
+
+        long taskId = createTask("Проверить положение несуществующего аппарата");
+        ResponseEntity<String> response = exchange(HttpMethod.POST,
+                URI.create("/tasks/" + taskId + "/draft"), "operator", null);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(response.getHeaders().getContentType())
+                .matches(type -> type.isCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        JsonNode problem = objectMapper.readTree(response.getBody());
+        assertThat(problem.get("status").asInt()).isEqualTo(422);
+        assertThat(problem.get("code").asText()).isEqualTo("AI_DRAFT_REJECTED");
+        assertThat(problem.get("detail").asText()).contains("Несуществующий аппарат");
+        JsonNode error = problem.path("errors").get(0);
+        assertThat(error.path("message").asText()).contains("Несуществующий аппарат");
+        assertThat(error.path("ruleId").asText()).isEqualTo("GUARDRAIL_UNKNOWN_DEVICE");
+        assertThat(error.path("normativeRef").asText()).isNotBlank();
+        assertThat(error.path("type").asText()).isEqualTo("UNKNOWN_DEVICE");
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT blank_id FROM tasks WHERE id = ?", Long.class, taskId)).isNull();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM blanks WHERE task_id = ?", Long.class, taskId)).isZero();
+
+        List<AuditEvent> taskEvents =
+                auditEventRepository.findByEntityTypeAndEntityIdOrderByTimestampAsc("TASK", taskId);
+        assertThat(taskEvents).extracting(AuditEvent::getAction)
+                .contains("AI_DRAFT_REJECTED")
+                .doesNotContain("AI_DRAFT_GENERATED", "TASK_DRAFT_CREATED");
+        AuditEvent rejectedEvent = taskEvents.stream()
+                .filter(event -> "AI_DRAFT_REJECTED".equals(event.getAction()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(rejectedEvent.getAfterJson().at("/guardrailResult/accepted").asBoolean()).isFalse();
+        assertThat(rejectedEvent.getAfterJson().at("/guardrailResult/issues/0/ruleId").asText())
+                .isEqualTo("GUARDRAIL_UNKNOWN_DEVICE");
+    }
+
+    @Test
+    void missingRequiredOperationAndControlPlaceViolationAreRejected() throws Exception {
+        String draftJson = """
+                {
+                  "operations": [
+                    {
+                      "id": "op-ai-1",
+                      "type": "GROUND",
+                      "targetDeviceId": "dev:Ввод 1",
+                      "groundingId": "ЗН-1",
+                      "controlPlace": "REMOTE",
+                      "groupName": "Заземление",
+                      "state": null,
+                      "source": "AI",
+                      "note": null,
+                      "confidence": 0.95
+                    },
+                    {
+                      "id": "op-ai-2",
+                      "type": "DISCONNECT",
+                      "targetDeviceId": "dev:Л-10-1",
+                      "groundingId": null,
+                      "controlPlace": "REMOTE",
+                      "groupName": "Отключение",
+                      "state": "OPEN",
+                      "source": "AI",
+                      "note": null,
+                      "confidence": 0.95
+                    }
+                  ],
+                  "confidence": 0.95,
+                  "ambiguous_entities": []
+                }
+                """;
+        VLLM.stubFor(post(urlEqualTo(CHAT_PATH))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody(completionBody(draftJson))));
+
+        long taskId = createTask("Заземлить ввод 1 и отключить Л-10-1");
+        ResponseEntity<String> response = exchange(HttpMethod.POST,
+                URI.create("/tasks/" + taskId + "/draft"), "operator", null);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        JsonNode problem = objectMapper.readTree(response.getBody());
+        assertThat(problem.get("code").asText()).isEqualTo("AI_DRAFT_REJECTED");
+        JsonNode errors = problem.path("errors");
+        assertThat(errors.isArray()).isTrue();
+        assertThat(errors.size()).isEqualTo(2);
+        java.util.Map<String, JsonNode> byRule = new java.util.LinkedHashMap<>();
+        errors.forEach(error -> byRule.put(error.path("ruleId").asText(), error));
+        assertThat(byRule).containsKeys(
+                "GUARDRAIL-CHECK-ABSENT-VOLTAGE-BEFORE-GROUND",
+                "GUARDRAIL_CONTROL_PLACE_DEVICE");
+        JsonNode requiredOperation = byRule.get("GUARDRAIL-CHECK-ABSENT-VOLTAGE-BEFORE-GROUND");
+        assertThat(requiredOperation.path("message").asText()).contains("отсутствие напряжения");
+        assertThat(requiredOperation.path("normativeRef").asText()).contains("903н");
+        JsonNode controlPlace = byRule.get("GUARDRAIL_CONTROL_PLACE_DEVICE");
+        assertThat(controlPlace.path("message").asText()).contains("REMOTE");
+        assertThat(controlPlace.path("normativeRef").asText()).isNotBlank();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM blanks WHERE task_id = ?", Long.class, taskId)).isZero();
     }
 
     @Test

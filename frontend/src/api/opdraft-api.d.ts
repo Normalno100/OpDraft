@@ -191,7 +191,7 @@ export interface paths {
         put?: never;
         /**
          * Сгенерировать черновик бланка
-         * @description Создаёт черновик бланка для задачи. При выключенном ИИ-контуре (`opdraft.ai.available=false`) создаётся пустой черновик для ручного режима (`requiresManualEdit=true`), что обеспечивает деградацию без ИИ. При включённом ИИ-контуре черновик генерируется через vLLM (таймаут 60 с, без ретраев); операции сохраняются с `source=AI`, а признак `requiresManualEdit` зависит от уверенности модели и неоднозначных сущностей. Если ИИ-контур недоступен, превышен таймаут или разомкнут circuit breaker, возвращается 503 `AI_UNAVAILABLE` без создания бланка. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
+         * @description Создаёт черновик бланка для задачи. При выключенном ИИ-контуре (`opdraft.ai.available=false`) создаётся пустой черновик для ручного режима (`requiresManualEdit=true`), что обеспечивает деградацию без ИИ. При включённом ИИ-контуре черновик генерируется через vLLM (таймаут 60 с, без ретраев) и проходит детерминированные guardrails ядра: проверку JSON-схемы, резолвинг сущностей нормализатором, допустимость места управления для роли и аппарата, обязательные операции и порог уверенности. Операции сохраняются с `source=AI`, детализация guardrails — в поле `guardrail` бланка и в аудит-журнале. При низкой уверенности или неоднозначных сущностях черновик создаётся с `requiresManualEdit=true`. При отбраковке guardrails возвращается 422 `AI_DRAFT_REJECTED` с детализацией `errors[]` (`message`, `ruleId`, `normativeRef`) без создания бланка. Если ИИ-контур недоступен, превышен таймаут или разомкнут circuit breaker, возвращается 503 `AI_UNAVAILABLE` без создания бланка. Доступ — `OPERATOR`, `DISPATCHER`, `ENGINEER`, `ADMIN`.
          */
         post: operations["generateDraft"];
         delete?: never;
@@ -483,6 +483,18 @@ export interface components {
         ProblemFieldError: {
             field: string;
             message: string;
+            /** @description Тип замечания guardrails (например, UNKNOWN_DEVICE) или валидации. */
+            type?: string;
+            /** @description Идентификатор нарушенного правила (guardrails/верификатор). */
+            ruleId?: string;
+            /** @description Ссылка на нормативный источник требования. */
+            normativeRef?: string;
+            /** @enum {string} */
+            severity?: "ERROR" | "WARNING";
+            /** @description Идентификатор операции черновика, к которой относится замечание. */
+            operationId?: string;
+            /** @description Идентификатор аппарата, к которому относится замечание. */
+            deviceId?: string;
         };
         /** @description Снимок модели сети подстанции. */
         NetworkView: {
@@ -694,6 +706,33 @@ export interface components {
             issues: components["schemas"]["VerificationIssueDto"][];
             predictedState?: components["schemas"]["DeviceStateChangeDto"][];
         };
+        /** @description Замечание детерминированных guardrails черновика ИИ-контура. */
+        GuardrailIssueDto: {
+            /** @enum {string} */
+            type: "SCHEMA_VIOLATION" | "DUPLICATE_OPERATION_ID" | "UNKNOWN_DEVICE" | "AMBIGUOUS_DEVICE" | "UNKNOWN_GROUNDING" | "AMBIGUOUS_GROUNDING" | "MISSING_GROUNDING" | "CONTROL_PLACE_NOT_ALLOWED_FOR_DEVICE" | "CONTROL_PLACE_NOT_ALLOWED_FOR_ROLE" | "MISSING_REQUIRED_OPERATION" | "LOW_CONFIDENCE" | "AMBIGUOUS_ENTITIES";
+            operationId?: string;
+            deviceId?: string;
+            message: string;
+            ruleId: string;
+            normativeRef: string;
+            /** @enum {string} */
+            severity: "ERROR" | "WARNING";
+        };
+        /** @description Неоднозначная сущность черновика ИИ-контура. */
+        GuardrailAmbiguousEntityDto: {
+            text: string;
+            operationId?: string;
+            reason: string;
+        };
+        /** @description Результат детерминированных guardrails черновика ИИ-контура. */
+        GuardrailResultDto: {
+            accepted: boolean;
+            requiresManualEdit: boolean;
+            /** Format: double */
+            confidence?: number;
+            issues: components["schemas"]["GuardrailIssueDto"][];
+            ambiguousEntities: components["schemas"]["GuardrailAmbiguousEntityDto"][];
+        };
         /** @description Бланк переключений с операциями, статусом и отчётом верификатора. */
         BlankDto: {
             /** Format: int64 */
@@ -711,6 +750,7 @@ export interface components {
             version: number;
             operations: components["schemas"]["BlankOperationDto"][];
             verification?: components["schemas"]["VerificationReportDto"];
+            guardrail?: components["schemas"]["GuardrailResultDto"];
             requiresManualEdit: boolean;
             createdBy: string;
             /** Format: date-time */
@@ -1371,6 +1411,15 @@ export interface operations {
             404: components["responses"]["NotFound"];
             /** @description Для задачи уже существует бланк (`code=BLANK_ALREADY_EXISTS`). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Черновик ИИ-контура отклонён детерминированными guardrails (`code=AI_DRAFT_REJECTED`): неизвестная/неоднозначная сущность, недопустимое место управления, пропущена обязательная операция или нарушена JSON-схема. Бланк не создан; `errors[]` содержит `message`, `ruleId`, `normativeRef` и `type` замечания. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

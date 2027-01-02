@@ -62,5 +62,20 @@ opdraft:
       failure-rate-threshold: 50
       wait-duration-in-open-state: 30s
       permitted-number-of-calls-in-half-open-state: 2
+  guardrails:
+    confidence-threshold: ${OPDRAFT_GUARDRAILS_CONFIDENCE_THRESHOLD:0.6}
+    allowed-control-places-by-role:
+      OPERATOR: [LOCAL, REMOTE]
+      DISPATCHER: [REMOTE]
+      ENGINEER: [LOCAL, REMOTE]
+      ADMIN: [LOCAL, REMOTE]
+    required-operations:
+      - rule-id: GUARDRAIL-CHECK-ABSENT-VOLTAGE-BEFORE-GROUND
+        description: Перед наложением заземления необходимо проверить отсутствие напряжения
+        required-type: CHECK_ABSENT_VOLTAGE
+        target-type: GROUND
+        scope: SAME_DEVICE
+        severity: ERROR
+        normative-ref: "ПОТЭЭ, приказ Минтруда России № 903н, п. 6.2 — перед наложением заземления проверяют отсутствие напряжения"
   scada:
     available: ${OPDRAFT_SCADA_AVAILABLE:false}

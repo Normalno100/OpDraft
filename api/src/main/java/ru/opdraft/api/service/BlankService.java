@@ -19,6 +19,7 @@ import ru.opdraft.api.dto.BlankVerificationHistoryDto;
 import ru.opdraft.api.dto.CancelBlankRequest;
 import ru.opdraft.api.dto.DeviceStateChangeDto;
 import ru.opdraft.api.dto.ExecutionUpdateRequest;
+import ru.opdraft.api.dto.GuardrailResultDto;
 import ru.opdraft.api.dto.RejectBlankRequest;
 import ru.opdraft.api.dto.SaveOperationsRequest;
 import ru.opdraft.api.dto.SubmitBlankRequest;
@@ -109,7 +110,7 @@ public class BlankService {
     /** Создаёт пустой черновик для задачи (ручной режим / заготовка под ИИ-контур). */
     @Transactional
     public BlankDto createDraftForTask(Long taskId, Long substationId) {
-        return createDraft(taskId, substationId, List.of(), true);
+        return createDraft(taskId, substationId, List.of(), true, null);
     }
 
     /**
@@ -121,7 +122,20 @@ public class BlankService {
                                        Long substationId,
                                        List<BlankOperationRequest> operations,
                                        boolean requiresManualEdit) {
-        return createDraft(taskId, substationId, operations, requiresManualEdit);
+        return createDraft(taskId, substationId, operations, requiresManualEdit, null);
+    }
+
+    /**
+     * Создаёт черновик для задачи с операциями ИИ-контура и детализацией
+     * результата детерминированных guardrails (сохраняется для UI и аудита).
+     */
+    @Transactional
+    public BlankDto createDraftForTask(Long taskId,
+                                       Long substationId,
+                                       List<BlankOperationRequest> operations,
+                                       boolean requiresManualEdit,
+                                       GuardrailResultDto guardrailResult) {
+        return createDraft(taskId, substationId, operations, requiresManualEdit, guardrailResult);
     }
 
     /** Проверяет отсутствие бланка для задачи до вызова ИИ-контура. */
@@ -135,10 +149,14 @@ public class BlankService {
     private BlankDto createDraft(Long taskId,
                                  Long substationId,
                                  List<BlankOperationRequest> operations,
-                                 boolean requiresManualEdit) {
+                                 boolean requiresManualEdit,
+                                 GuardrailResultDto guardrailResult) {
         rejectIfBlankExists(taskId);
         BlankEntity blank = new BlankEntity(taskId, substationId, BlankStatus.DRAFT.name());
         blank.setRequiresManualEdit(requiresManualEdit);
+        if (guardrailResult != null) {
+            blank.setGuardrailResultJson(objectMapper.valueToTree(guardrailResult));
+        }
         blank.setCreatedBy(CurrentActor.name());
         BlankEntity saved = blankRepository.saveAndFlush(blank);
         String actor = CurrentActor.name();
@@ -609,6 +627,16 @@ public class BlankService {
                 throw new IllegalStateException("Повреждён отчёт верификатора бланка " + blank.getId(), e);
             }
         }
+        GuardrailResultDto guardrail = null;
+        if (blank.getGuardrailResultJson() != null && !blank.getGuardrailResultJson().isNull()) {
+            try {
+                guardrail = objectMapper.treeToValue(
+                        blank.getGuardrailResultJson(), GuardrailResultDto.class);
+            } catch (JsonProcessingException e) {
+                throw new IllegalStateException(
+                        "Повреждён результат guardrails бланка " + blank.getId(), e);
+            }
+        }
         return new BlankDto(
                 blank.getId(),
                 blank.getTaskId(),
@@ -617,6 +645,7 @@ public class BlankService {
                 blank.getVersion(),
                 operations,
                 verification,
+                guardrail,
                 blank.isRequiresManualEdit(),
                 blank.getCreatedBy(),
                 blank.getCreatedAt(),

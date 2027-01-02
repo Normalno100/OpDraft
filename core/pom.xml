@@ -16,15 +16,31 @@
                БЕЗ зависимостей от Spring / ai-client / api / integration (граница доверия ИИ).</description>
 
   <dependencies>
-    <!-- Только для чтения JSON-фикстур регрессионного корпуса в тестах. -->
+    <!-- Детерминированная валидация JSON-контракта LLM с fail-on-unknown-properties. -->
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
-      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
     </dependency>
   </dependencies>
 
   <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- JSON-контракт SwitchingBlankDraft: единственный артефакт в docs/contract/ -->
+      <resource>
+        <directory>${project.basedir}/../docs/contract</directory>
+        <targetPath>contract</targetPath>
+        <includes>
+          <include>switching-blank-draft.schema.json</include>
+        </includes>
+      </resource>
+    </resources>
     <plugins>
       <plugin>
         <groupId>org.jacoco</groupId>

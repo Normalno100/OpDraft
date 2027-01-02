@@ -3,16 +3,17 @@ package ru.opdraft.api.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.opdraft.aiclient.AiInferenceClient;
 import ru.opdraft.aiclient.AiUnavailableException;
 import ru.opdraft.aiclient.DraftGenerationRequest;
 import ru.opdraft.aiclient.DraftGenerationResult;
-import ru.opdraft.aiclient.GeneratedOperation;
 import ru.opdraft.api.dto.BlankDto;
 import ru.opdraft.api.dto.BlankOperationRequest;
 import ru.opdraft.api.dto.CreateTaskRequest;
+import ru.opdraft.api.dto.GuardrailResultDto;
 import ru.opdraft.api.dto.NetworkViewDto;
 import ru.opdraft.api.dto.OperationSource;
 import ru.opdraft.api.dto.TaskDto;
@@ -22,6 +23,12 @@ import ru.opdraft.api.exception.ResourceNotFoundException;
 import ru.opdraft.api.repository.SubstationRepository;
 import ru.opdraft.api.repository.TaskRepository;
 import ru.opdraft.api.security.CurrentActor;
+import ru.opdraft.core.guardrails.DraftGuardrails;
+import ru.opdraft.core.guardrails.GuardrailIssue;
+import ru.opdraft.core.guardrails.GuardrailResult;
+import ru.opdraft.core.guardrails.ResolvedOperation;
+import ru.opdraft.core.model.NetworkModel;
+import ru.opdraft.core.verifier.RuleSeverity;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +45,8 @@ public class TaskService {
     private final AuditPublisher auditPublisher;
     private final AiInferenceClient aiInferenceClient;
     private final NetworkViewService networkViewService;
+    private final NetworkModelService networkModelService;
+    private final DraftGuardrails draftGuardrails;
     private final ObjectMapper objectMapper;
 
     public TaskService(TaskRepository taskRepository,
@@ -46,6 +55,8 @@ public class TaskService {
                        AuditPublisher auditPublisher,
                        AiInferenceClient aiInferenceClient,
                        NetworkViewService networkViewService,
+                       NetworkModelService networkModelService,
+                       DraftGuardrails draftGuardrails,
                        ObjectMapper objectMapper) {
         this.taskRepository = taskRepository;
         this.substationRepository = substationRepository;
@@ -53,6 +64,8 @@ public class TaskService {
         this.auditPublisher = auditPublisher;
         this.aiInferenceClient = aiInferenceClient;
         this.networkViewService = networkViewService;
+        this.networkModelService = networkModelService;
+        this.draftGuardrails = draftGuardrails;
         this.objectMapper = objectMapper;
     }
 
@@ -136,22 +149,50 @@ public class TaskService {
             throw DomainException.serviceUnavailable("AI_UNAVAILABLE", e.getMessage());
         }
 
+        // Единственная точка входа ответа LLM в ядро (ТЗ §4): детерминированная
+        // проверка JSON-схемы, резолвинг сущностей, контроль места управления,
+        // обязательных операций и порога уверенности. Без вызовов LLM.
+        NetworkModel network = networkModelService.get(networkView.substationName());
+        GuardrailResult guardrailResult = draftGuardrails.process(
+                result.rawResponse(), network, CurrentActor.roles());
+        GuardrailResultDto guardrailDto = GuardrailResultMapper.toDto(guardrailResult);
+
         Map<String, Object> llmOutput = new LinkedHashMap<>();
         llmOutput.put("rawResponse", result.rawResponse());
-        llmOutput.put("confidence", result.draft().confidence());
-        llmOutput.put("requiresManualEdit", result.draft().requiresManualEdit());
-        llmOutput.put("operationsCount", result.draft().operations().size());
+        llmOutput.put("confidence", guardrailResult.confidence());
+        llmOutput.put("requiresManualEdit", guardrailResult.requiresManualEdit());
+        llmOutput.put("operationsCount", guardrailResult.draft() == null
+                ? 0 : guardrailResult.draft().operations().size());
         llmOutput.put("durationMs", result.duration().toMillis());
+        llmOutput.put("guardrailResult", guardrailDto);
+
+        if (!guardrailResult.accepted()) {
+            auditPublisher.publish("AI_DRAFT_REJECTED", "TASK", task.getId(), llmInput, llmOutput);
+            GuardrailIssue primary = guardrailResult.issues().stream()
+                    .filter(issue -> issue.severity() == RuleSeverity.ERROR)
+                    .findFirst()
+                    .orElse(guardrailResult.issues().isEmpty() ? null : guardrailResult.issues().get(0));
+            String detail = primary == null
+                    ? "Черновик не прошёл детерминированные guardrails"
+                    : "Черновик не прошёл детерминированные guardrails: " + primary.message();
+            throw new DomainException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "AI_DRAFT_REJECTED",
+                    "AI draft rejected",
+                    detail,
+                    GuardrailResultMapper.toProblemErrors(guardrailResult.issues()));
+        }
+
         auditPublisher.publish("AI_DRAFT_GENERATED", "TASK", task.getId(), llmInput, llmOutput);
 
-        List<BlankOperationRequest> operations = result.draft().operations().stream()
+        List<BlankOperationRequest> operations = guardrailResult.draft().operations().stream()
                 .map(TaskService::toBlankOperationRequest)
                 .toList();
         return blankService.createDraftForTask(task.getId(), task.getSubstationId(),
-                operations, result.draft().requiresManualEdit());
+                operations, guardrailResult.requiresManualEdit(), guardrailDto);
     }
 
-    private static BlankOperationRequest toBlankOperationRequest(GeneratedOperation op) {
+    private static BlankOperationRequest toBlankOperationRequest(ResolvedOperation op) {
         return new BlankOperationRequest(
                 op.id(),
                 op.type(),

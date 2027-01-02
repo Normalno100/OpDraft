@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom';
 import { problemMessage } from '../../api/client';
 import { BlankStatusTag } from '../dashboard/BlankStatusTag';
 import { ApprovalPanel } from './ApprovalPanel';
+import { GuardrailPanel } from './GuardrailPanel';
 import { IssueDetailPanel } from './IssueDetailPanel';
 import { OperationEditorPanel } from './OperationEditorPanel';
 import { OperationTree } from './OperationTree';
@@ -327,6 +328,16 @@ export function BlankEditor({ blank }: BlankEditorProps) {
           />
         )}
 
+        {blank.requiresManualEdit && (
+          <Alert
+            type="warning"
+            showIcon
+            data-testid="blank-manual-edit-alert"
+            message="Черновик ИИ требует ручной правки"
+            description="Проверьте замечания guardrails и исправьте операции перед отправкой на согласование."
+          />
+        )}
+
         {autoSave.status === 'conflict' && (
           <Alert
             type="error"
@@ -449,6 +460,7 @@ export function BlankEditor({ blank }: BlankEditorProps) {
                 </Typography.Text>
               )}
               <IssueDetailPanel issue={selectedIssue} onClose={() => setSelectedIssue(null)} />
+              <GuardrailPanel guardrail={blank.guardrail} />
               <VerificationReportPanel
                 report={report}
                 isVerifying={isVerifying}

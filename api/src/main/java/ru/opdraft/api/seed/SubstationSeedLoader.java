@@ -26,11 +26,11 @@ import ru.opdraft.api.seed.SubstationSeed.DeviceSpec;
 import ru.opdraft.api.seed.SubstationSeed.GroundingSpec;
 import ru.opdraft.api.seed.SubstationSeed.SubstationSpec;
 import ru.opdraft.api.service.NetworkModelService;
+import ru.opdraft.core.normalizer.NameNormalizer;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -289,14 +289,11 @@ public class SubstationSeedLoader {
     }
 
     /**
-     * Базовая нормализация синонима: trim, нижний регистр, замена ё→е,
-     * схлопывание пробелов. Полный нормализатор появится в отдельной задаче.
+     * Нормализация синонима тем же алгоритмом, что использует нормализатор ядра:
+     * trim, нижний регистр, замена ё→е, схлопывание пробелов.
      */
     static String normalizeAlias(String alias) {
-        return alias.trim()
-                .toLowerCase(Locale.ROOT)
-                .replace('ё', 'е')
-                .replaceAll("\\s+", " ");
+        return NameNormalizer.normalize(alias);
     }
 
     private static final class Counters {
